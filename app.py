@@ -21,11 +21,13 @@ def create_app(test_config=None):
 
     db.init_app(app)
 
+    import api
     import auth
     import views
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
+    app.register_blueprint(api.bp)
 
     @app.get("/")
     @auth.login_required

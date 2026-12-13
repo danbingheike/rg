@@ -1,0 +1,119 @@
+// 預約教室：自己畫的週格子（不使用 FullCalendar）
+(() => {
+    const root = document.getElementById('week');
+    if (!root) return;
+
+    const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+    const pad = (n) => String(n).padStart(2, '0');
+    const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const toTime = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const addDays = (iso, n) => {
+        const d = new Date(`${iso}T00:00`);
+        d.setDate(d.getDate() + n);
+        return isoOf(d);
+    };
+    const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    };
+
+    const state = { data: null, days: [], slots: 0, open: 0, step: 30, busy: new Set() };
+
+    async function load() {
+        const res = await fetch(`/api/rooms/${root.dataset.room}/week?start=${root.dataset.week}`);
+        if (!res.ok) {
+            root.replaceChildren(el('p', 'empty', '週格子載入失敗，請重新整理頁面。'));
+            return;
+        }
+        state.data = await res.json();
+        state.open = toMin(state.data.open);
+        state.step = state.data.slot_minutes;
+        state.slots = (toMin(state.data.close) - state.open) / state.step;
+        state.days = [...Array(7)].map((_, i) => addDays(state.data.start, i));
+        render();
+    }
+
+    // 某一格是否已經過去（開始時間 <= 現在）
+    function isPast(day, slot) {
+        const now = new Date();
+        const today = isoOf(now);
+        if (day !== today) return day < today;
+        return state.open + slot * state.step <= now.getHours() * 60 + now.getMinutes();
+    }
+
+    function render() {
+        const { days, slots } = state;
+        const today = isoOf(new Date());
+        const grid = el('div', 'week-grid');
+        grid.style.setProperty('--slots', slots);
+
+        grid.append(el('div', 'wg-corner'));
+        days.forEach((day, i) => {
+            const head = el('div', 'wg-day' + (day === today ? ' is-today' : ''));
+            head.style.gridColumn = i + 2;
+            head.append(el('span', 'wg-dow', `週${WEEKDAYS[i]}`), el('span', 'wg-date', day.slice(5).replace('-', '/')));
+            grid.append(head);
+        });
+
+        for (let s = 0; s < slots; s += 60 / state.step) {
+            const label = el('div', 'wg-time', toTime(state.open + s * state.step));
+            label.style.gridRow = `${s + 2} / span ${60 / state.step}`;
+            grid.append(label);
+        }
+
+        // 已被佔用的格子
+        state.busy = new Set();
+        for (const r of state.data.reservations) {
+            for (let m = toMin(r.start); m < toMin(r.end); m += state.step) {
+                state.busy.add(`${r.day}|${(m - state.open) / state.step}`);
+            }
+        }
+
+        days.forEach((day, d) => {
+            for (let s = 0; s < slots; s++) {
+                const cell = el('div', 'wg-cell');
+                cell.style.gridColumn = d + 2;
+                cell.style.gridRow = s + 2;
+                cell.dataset.day = day;
+                cell.dataset.slot = s;
+                if (s % (60 / state.step) === 0) cell.classList.add('is-hour');
+                if (isPast(day, s)) cell.classList.add('is-past');
+                if (state.busy.has(`${day}|${s}`)) cell.classList.add('is-busy');
+                grid.append(cell);
+            }
+        });
+
+        for (const r of state.data.reservations) {
+            const d = days.indexOf(r.day);
+            if (d < 0) continue;
+            const s0 = (toMin(r.start) - state.open) / state.step;
+            const s1 = (toMin(r.end) - state.open) / state.step;
+            const block = el('div', `wg-block st-${r.status}` + (r.mine ? ' is-mine' : ''));
+            block.style.gridColumn = d + 2;
+            block.style.gridRow = `${s0 + 2} / ${s1 + 2}`;
+            block.append(
+                el('span', 'wg-block-time', `${r.start}–${r.end}`),
+                el('strong', 'wg-block-title', r.purpose),
+                el('span', 'wg-block-meta', [r.status_label, r.user, r.mine ? '我的' : null].filter(Boolean).join('・')),
+            );
+            block.title = `${r.start}–${r.end} ${r.purpose}（${r.status_label}）`;
+            grid.append(block);
+        }
+
+        const legend = el('div', 'wg-legend');
+        [['pending', '待審核'], ['approved', '已核准'], ['checked_out', '借出中'], ['returned', '已歸還']]
+            .forEach(([st, label]) => {
+                const item = el('span', 'wg-legend-item');
+                item.append(el('i', `wg-swatch st-${st}`), label);
+                legend.append(item);
+            });
+
+        root.replaceChildren(grid, legend);
+    }
+
+    window.WeekGrid = { load, state, toMin, toTime };
+    load();
+})();
