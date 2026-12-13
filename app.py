@@ -4,7 +4,7 @@
 """
 import os
 
-from flask import Flask
+from flask import Flask, g, redirect, url_for
 
 
 def create_app(test_config=None):
@@ -22,14 +22,18 @@ def create_app(test_config=None):
     db.init_app(app)
 
     import auth
+    import views
 
     app.register_blueprint(auth.bp)
+    app.register_blueprint(views.bp)
 
     @app.get("/")
     @auth.login_required
     def index():
-        from flask import g
-        return f"你好，{g.user['name']}（開發中）"
+        # 管理員先看看板，一般使用者先選教室
+        if g.user["role"] == "admin":
+            return redirect(url_for("main.board"))
+        return redirect(url_for("main.rooms"))
 
     return app
 

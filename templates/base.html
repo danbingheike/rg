@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}{% endblock %}｜管院空間借用</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="app">
+<aside class="sidebar">
+    <a class="brand" href="{{ url_for('index') }}">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>管院空間借用</span>
+    </a>
+
+    <nav class="side-nav" aria-label="主選單">
+        {% set here = request.endpoint %}
+        <a href="{{ url_for('main.rooms') }}" {% if here == 'main.rooms' %}aria-current="page"{% endif %}>
+            <span class="side-ico" aria-hidden="true">▦</span>預約教室
+        </a>
+        <a href="{{ url_for('main.mine') }}" {% if here == 'main.mine' %}aria-current="page"{% endif %}>
+            <span class="side-ico" aria-hidden="true">☰</span>我的借用
+        </a>
+        {% if g.user.role == 'admin' %}
+            <p class="side-label">管理</p>
+            <a href="{{ url_for('main.board') }}" {% if here == 'main.board' %}aria-current="page"{% endif %}>
+                <span class="side-ico" aria-hidden="true">▤</span>借用看板
+                {% if pending_count %}<span class="side-count">{{ pending_count }}<span class="sr-only"> 筆待審核</span></span>{% endif %}
+            </a>
+        {% endif %}
+    </nav>
+
+    <div class="side-user">
+        <span class="avatar" aria-hidden="true">{{ g.user.name[0] }}</span>
+        <div class="side-user-text">
+            <strong>{{ g.user.name }}</strong>
+            <small>{{ '管理員' if g.user.role == 'admin' else '一般使用者' }}</small>
+        </div>
+        <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="side-logout" title="登出">登出</button>
+        </form>
+    </div>
+</aside>
+
+<main class="main">
+    <header class="page-head">
+        <div>
+            <h1>{% block heading %}{% endblock %}</h1>
+            {% block subheading %}{% endblock %}
+        </div>
+        <div class="page-actions">{% block actions %}{% endblock %}</div>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}<p class="notice is-{{ cat }}" role="status">{{ msg }}</p>{% endfor %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>
