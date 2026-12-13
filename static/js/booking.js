@@ -152,11 +152,10 @@
                 showErrors(body.errors || [body.error || '送出失敗，請稍後再試']);
                 return;
             }
-            form.elements.purpose.value = '';
-            form.querySelectorAll('.item-row').forEach((row) => setQty(row, 0));
-            close();
-            toast(body.message);
-            window.WeekGrid?.load();
+            // 跳到這筆預約所在的那一週，週格子和左邊教室筆數都會是最新的
+            sessionStorage.setItem('toast', body.message);
+            const q = new URLSearchParams({ room: f.room_id.value, week: f.day.value, new: body.id });
+            location.assign(`${location.pathname}?${q}`);
         } catch {
             showErrors(['連線失敗，請確認網路後再試']);
         } finally {
@@ -172,6 +171,13 @@
         document.body.append(t);
         requestAnimationFrame(() => t.classList.add('is-in'));
         setTimeout(() => { t.classList.remove('is-in'); setTimeout(() => t.remove(), 300); }, 3200);
+    }
+
+    // 上一頁送出後留下的提示
+    const pending = sessionStorage.getItem('toast');
+    if (pending) {
+        sessionStorage.removeItem('toast');
+        toast(pending);
     }
 
     window.Booking = { open, close, setQty, showErrors, toast };

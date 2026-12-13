@@ -100,6 +100,7 @@
                 el('span', 'wg-block-meta', [r.status_label, r.user, r.mine ? '我的' : null].filter(Boolean).join('・')),
             );
             block.title = `${r.start}–${r.end} ${r.purpose}（${r.status_label}）`;
+            block.dataset.id = r.id;
             grid.append(block);
         }
 
@@ -123,6 +124,15 @@
         }
         root.replaceChildren(...parts);
 
+        // 剛送出的預約：閃一下並捲到看得到的位置
+        const params = new URLSearchParams(location.search);
+        const fresh = params.get('new') && root.querySelector(`.wg-block[data-id="${params.get('new')}"]`);
+        if (fresh) {
+            fresh.classList.add('is-new');
+            fresh.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            params.delete('new');
+            history.replaceState(null, '', `${location.pathname}?${params}`);
+        }
     }
 
     // ---- 拖選空白時段 → 通知預約抽屜 ----
