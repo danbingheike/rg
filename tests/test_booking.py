@@ -225,3 +225,45 @@ def test_purpose_is_escaped_on_mine(as_user):
     html = u.get("/mine").get_data(as_text=True)
     assert "<b>x</b>" not in html
     assert "alert(1)" not in html.split("onsubmit=")[1].split(">")[0]
+
+
+# ---- 管理員看板與 API ----
+
+def test_board_columns(as_user):
+    html = as_user("admin").get("/admin/board").get_data(as_text=True)
+    for title in ("待審核", "待領用", "借出中", "已結束"):
+        assert title in html
+    assert html.count('class="bcard"') == 6   # 範例資料 6 筆
+
+
+def test_board_action_api(as_user):
+    a = as_user("admin")
+    r = a.post("/api/admin/reservations/4/approve", json={"note": "可以"})
+    body = r.get_json()
+    assert r.status_code == 200 and body["column"] == "approved" and body["pending_count"] == 1
+    assert 'data-status="approved"' in body["html"] and "可以" in body["html"]
+    assert body["message"] == "已核准：系學會說明會"
+
+
+def test_board_api_conflict_and_validation(as_user):
+    a = as_user("admin")
+    assert a.post("/api/admin/reservations/3/approve").status_code == 409     # 已核准
+    assert a.post("/api/admin/reservations/4/reject", json={"note": ""}).status_code == 422
+    assert a.post("/api/admin/reservations/4/fly").status_code == 404
+    assert a.post("/api/admin/reservations/999/approve").status_code == 404
+
+
+def test_board_api_forbidden_for_users(as_user):
+    r = as_user("user1").post("/api/admin/reservations/4/approve")
+    assert r.status_code == 403 and r.get_json()["errors"] == ["只有管理員可以使用這個功能"]
+
+
+def test_board_api_needs_csrf(as_user):
+    a = as_user("admin")
+    assert a.client.post("/api/admin/reservations/4/approve", json={}).status_code == 400
+
+
+def test_board_html_is_escaped(as_user):
+    as_user("user1").book(day=future(6), purpose="<script>alert(1)</script>")
+    html = as_user("admin").get("/admin/board").get_data(as_text=True)
+    assert "<script>alert(1)</script>" not in html

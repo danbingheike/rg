@@ -5,6 +5,8 @@
 import re
 from datetime import date, datetime, timedelta
 
+from flask import current_app
+
 OPEN, CLOSE = "08:00", "22:00"
 SLOT_MINUTES = 30
 
@@ -20,12 +22,21 @@ STATUS_LABELS = {
     "cancelled": "已取消",
 }
 
+def current_time():
+    """現在時間。測試可以用設定 FIXED_NOW 把時間固定住。"""
+    try:
+        fixed = current_app.config.get("FIXED_NOW")
+    except RuntimeError:  # 不在 Flask 裡（單元測試直接呼叫）
+        fixed = None
+    return fixed or datetime.now()
+
+
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
 def first_bookable_day(now=None):
     """還能預約的第一天：今天最後一格（21:30）開始前是今天，之後是明天。"""
-    now = now or datetime.now()
+    now = now or current_time()
     last_start = time_slots()[-2]
     if now.strftime("%H:%M") < last_start:
         return now.date()
@@ -73,7 +84,7 @@ def available_items(db, day, start, end, exclude_id=None):
 
 def validate_new(db, data, now=None):
     """檢查一筆新預約。回傳 (整理好的資料, 錯誤訊息清單)。"""
-    now = now or datetime.now()
+    now = now or current_time()
     errors = []
 
     try:
@@ -220,7 +231,7 @@ def cancel(db, reservation_id, user_id):
 
 def add_flags(cards, now=None):
     """看板卡片上的小標籤：今天、已過時段、未領用、逾時未還。"""
-    now = now or datetime.now()
+    now = now or current_time()
     today, hm = now.date().isoformat(), now.strftime("%H:%M")
     for r in cards:
         ended = r["day"] < today or (r["day"] == today and r["end_time"] <= hm)
@@ -250,7 +261,7 @@ TRANSITIONS = {
 
 def transition(db, reservation_id, action, admin_id, note="", now=None):
     """執行一個管理員動作。成功回 None，失敗回 (HTTP 狀態碼, 錯誤訊息)。"""
-    now = now or datetime.now()
+    now = now or current_time()
     if action not in TRANSITIONS:
         return 404, "不支援的操作"
     frm, to, label = TRANSITIONS[action]

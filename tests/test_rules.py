@@ -166,3 +166,102 @@ def test_create_saves_reservation_and_items(app):
         n = db.execute("SELECT COUNT(*) FROM reservation_items WHERE reservation_id = ?",
                        (new_id,)).fetchone()[0]
     assert row["status"] == "pending" and row["user_id"] == 2 and n == 2
+
+
+# ---- 管理員操作（狀態轉換） ----
+
+def act(app, rid, action, note="", now=NOW):
+    with app.app_context():
+        return rsv.transition(get_db(), rid, action, 1, note, now=now)
+
+
+def status_of(app, rid):
+    with app.app_context():
+        return get_db().execute("SELECT * FROM reservations WHERE id = ?", (rid,)).fetchone()
+
+
+def new_pending(app, **kw):
+    insert(app, **kw)
+    with app.app_context():
+        return get_db().execute("SELECT MAX(id) FROM reservations").fetchone()[0]
+
+
+ON_THE_DAY = datetime(2030, 1, 7, 9, 0)   # DAY 當天早上
+
+
+def test_full_happy_path(app):
+    rid = new_pending(app)
+    assert act(app, rid, "approve", "OK") is None
+    r = status_of(app, rid)
+    assert r["status"] == "approved" and r["review_note"] == "OK" and r["reviewed_by"] == 1 and r["reviewed_at"]
+    assert act(app, rid, "checkout", now=ON_THE_DAY) is None
+    assert status_of(app, rid)["checked_out_at"].startswith("2030-01-07 09:00")
+    assert act(app, rid, "return", now=datetime(2030, 1, 7, 12, 30)) is None
+    r = status_of(app, rid)
+    assert r["status"] == "returned" and r["returned_at"].startswith("2030-01-07 12:30")
+
+
+@pytest.mark.parametrize("start_status,action", [
+    ("pending", "checkout"), ("pending", "return"),
+    ("approved", "approve"), ("approved", "reject"), ("approved", "return"),
+    ("checked_out", "approve"), ("checked_out", "checkout"),
+    ("returned", "return"), ("rejected", "approve"), ("cancelled", "approve"),
+])
+def test_cannot_skip_or_repeat_steps(app, start_status, action):
+    rid = new_pending(app, status=start_status)
+    code, message = act(app, rid, action, note="x", now=ON_THE_DAY)
+    assert code == 409 and "目前是" in message
+    assert status_of(app, rid)["status"] == start_status
+
+
+def test_reject_needs_reason(app):
+    rid = new_pending(app)
+    assert act(app, rid, "reject", "  ") == (422, "退件請寫原因，申請人才知道怎麼調整")
+    assert act(app, rid, "reject", "時段保留") is None
+    assert status_of(app, rid)["review_note"] == "時段保留"
+
+
+def test_note_length_limit(app):
+    rid = new_pending(app)
+    assert act(app, rid, "approve", "字" * 201)[0] == 422
+    assert act(app, rid, "approve", "字" * 200) is None
+
+
+def test_cannot_approve_or_checkout_after_slot(app):
+    after = datetime(2030, 1, 7, 12, 0)   # DAY 12:00，預約 10:00–12:00 已結束
+    rid = new_pending(app)
+    assert "請改用退件" in act(app, rid, "approve", now=after)[1]
+    assert act(app, rid, "reject", "過期", now=after) is None
+    rid2 = new_pending(app, status="approved", room_id=3)
+    assert act(app, rid2, "checkout", now=after)[0] == 422
+
+
+def test_cannot_checkout_before_the_day(app):
+    rid = new_pending(app, status="approved")
+    assert act(app, rid, "checkout", now=NOW) == (422, "還沒到借用日期，當天再來領用")
+
+
+def test_unknown_action_and_missing(app):
+    rid = new_pending(app)
+    assert act(app, rid, "explode")[0] == 404
+    assert act(app, 9999, "approve")[0] == 404
+
+
+def test_flags(app):
+    def flags(status, day, end="12:00", now=datetime(2030, 1, 7, 13, 0)):
+        card = {"status": status, "day": day, "end_time": end}
+        return [f for f, _ in rsv.add_flags([card], now)[0]["flags"]]
+    assert flags("pending", "2030-01-07") == ["今天", "已過時段"]
+    assert flags("approved", "2030-01-06") == ["未領用"]
+    assert flags("checked_out", "2030-01-07") == ["今天", "逾時未還"]
+    assert flags("checked_out", "2030-01-07", end="15:00") == ["今天"]
+    assert flags("returned", "2030-01-06") == []
+
+
+def test_fixed_now_setting(tmp_path):
+    from app import create_app
+    fixed = datetime(2031, 5, 5, 9, 0)
+    app = create_app({"TESTING": True, "DATABASE": str(tmp_path / "f.db"), "FIXED_NOW": fixed})
+    with app.app_context():
+        assert rsv.current_time() == fixed
+    assert rsv.current_time() != fixed   # 不在 app 裡就用真的時間

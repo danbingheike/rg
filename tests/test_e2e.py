@@ -5,7 +5,7 @@
 """
 import re
 import threading
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -28,6 +28,17 @@ def base_url(tmp_path_factory):
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def morning_url(tmp_path_factory):
+    """另一台伺服器：「現在」固定在今天早上 9 點，不管幾點跑都能測當天的借出、歸還。"""
+    nine = datetime.combine(date.today(), datetime.min.time()).replace(hour=9)
+    app = create_app({"DATABASE": str(tmp_path_factory.mktemp("e2e9") / "e2e.db"), "FIXED_NOW": nine})
+    server = make_server("127.0.0.1", 0, app, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
 
@@ -322,3 +333,122 @@ def test_mine_cards_and_cancel(page):
     page.click(".chips a >> nth=1")
     assert "已取消" in page.locator(".rcard", has_text="要取消的預約").inner_text()
     assert page.errors == []
+
+
+# ---- 管理員看板 ----
+
+def col(page, key):
+    return page.locator(f'.bcol[data-col="{key}"]')
+
+
+def count(page, key):
+    return int(col(page, key).locator("[data-count]").inner_text())
+
+
+def test_board_full_flow_without_reload(page, browser, morning_url):
+    """使用者預約 → 管理員核准 → 借出 → 歸還，卡片一路往右移，頁面不重新整理。"""
+    page.base = morning_url
+    login(page, "user2")
+    day = date.today().isoformat()
+    start, end = "10:00", "11:00"   # 伺服器的「現在」是今天 09:00
+    goto_week(page, 6, day)
+    page.click("#openDrawer")
+    page.fill("input[name=day]", day)
+    page.dispatch_event("input[name=day]", "change")
+    page.select_option("select[name=start]", start)
+    page.select_option("select[name=end]", end)
+    page.fill("input[name=purpose]", "看板全流程")
+    page.click("#bookSubmit")
+    page.wait_for_selector(".wg-block.is-new")
+
+    admin = browser.new_page(viewport={"width": 1500, "height": 900})
+    admin.base = morning_url
+    login(admin, "admin")
+    card = lambda: admin.locator(".bcard", has_text="看板全流程")
+    assert card().locator(".flag.is-today").count() == 1
+    assert card().get_attribute("data-status") == "pending"
+    admin.evaluate("window.__noReload = true")
+
+    card().locator("[data-open=approve]").click()
+    card().locator("textarea").fill("核准，請準時歸還")
+    card().locator(".decide-go").click()
+    admin.wait_for_selector('.bcol[data-col="approved"] .bcard:has-text("看板全流程")')
+    card().locator("[data-action=checkout]").click()
+    admin.wait_for_selector('.bcol[data-col="checked_out"] .bcard:has-text("看板全流程")')
+    card().locator("[data-action=return]").click()
+    admin.wait_for_selector('.bcol[data-col="ended"] .bcard:has-text("看板全流程")')
+    assert admin.evaluate("window.__noReload") is True          # 全程沒重新整理
+    assert "核准，請準時歸還" in card().inner_text()
+
+    page.goto(page.base + "/mine?show=done")
+    text = page.locator(".rcard", has_text="看板全流程").inner_text()
+    assert "已歸還" in text and "核准，請準時歸還" in text
+    assert page.locator(".rcard", has_text="看板全流程").locator(".progress .is-done").count() == 4
+    admin.close()
+
+
+def test_board_reject_needs_reason_and_updates_counts(page, browser, base_url):
+    login(page, "user1")
+    day = future(21)
+    goto_week(page, 6, day)
+    page.click("#openDrawer")
+    page.fill("input[name=day]", day)
+    page.dispatch_event("input[name=day]", "change")
+    page.fill("input[name=purpose]", "會被退件")
+    page.click("#bookSubmit")
+    page.wait_for_selector(".wg-block.is-new")
+
+    admin = browser.new_page(viewport={"width": 1500, "height": 900})
+    admin.base = base_url
+    login(admin, "admin")
+    pending_before, ended_before = count(admin, "pending"), count(admin, "ended")
+    badge_before = int(admin.locator(".side-count").inner_text().split()[0])
+    card = admin.locator(".bcard", has_text="會被退件")
+
+    card.locator("[data-open=reject]").click()
+    card.locator(".decide-go").click()                      # 沒寫原因
+    assert "退件請寫原因" in card.locator(".bcard-error").inner_text()
+    card.locator("[data-close]").click()
+    assert card.locator(".decide").is_hidden()
+
+    card.locator("[data-open=reject]").click()
+    card.locator("textarea").fill("該時段要辦活動")
+    card.locator(".decide-go").click()
+    admin.wait_for_selector('.bcol[data-col="ended"] .bcard:has-text("會被退件")')
+    assert count(admin, "pending") == pending_before - 1
+    assert count(admin, "ended") == ended_before + 1
+    assert int(admin.locator(".side-count").inner_text().split()[0]) == badge_before - 1
+    assert "已退件" in admin.locator(".toast").inner_text()
+    admin.close()
+
+    page.goto(page.base + "/mine?show=done")
+    assert "該時段要辦活動" in page.locator(".rcard", has_text="會被退件").inner_text()
+    # 退件後時段釋出，別人可以約
+    page.goto(f"{page.base}/rooms?room=6&week={day}")
+    page.wait_for_selector(".wg-cell")
+    assert page.locator(".wg-block", has_text="會被退件").count() == 0
+
+
+def test_board_stale_card_shows_error(browser, base_url):
+    """兩個管理員分頁同時處理同一張卡片：後按的要看到錯誤，不會重複處理。"""
+    a1 = browser.new_page(); a1.base = base_url; login(a1, "admin")
+    a2 = browser.new_page(); a2.base = base_url; login(a2, "admin")
+    target = a1.locator('.bcol[data-col="pending"] .bcard').first
+    title = target.locator(".bcard-title").inner_text()
+    target.locator("[data-open=approve]").click()
+    target.locator(".decide-go").click()
+    a1.wait_for_selector(f'.bcol[data-col="approved"] .bcard:has-text("{title}")')
+
+    stale = a2.locator(".bcard", has_text=title)
+    stale.locator("[data-open=approve]").click()
+    stale.locator(".decide-go").click()
+    a2.wait_for_selector(".bcard-error:not([hidden])")
+    assert "目前是「已核准」" in stale.locator(".bcard-error").inner_text()
+    a1.close(); a2.close()
+
+
+def test_user_cannot_see_board(page):
+    login(page, "user1")
+    assert page.locator("text=借用看板").count() == 0
+    resp = page.goto(page.base + "/admin/board")
+    assert resp.status == 403
