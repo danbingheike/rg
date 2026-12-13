@@ -21,9 +21,15 @@ def create_app(test_config=None):
 
     db.init_app(app)
 
+    import auth
+
+    app.register_blueprint(auth.bp)
+
     @app.get("/")
+    @auth.login_required
     def index():
-        return "空間／物品預約借用模組：開發中"
+        from flask import g
+        return f"你好，{g.user['name']}（開發中）"
 
     return app
 

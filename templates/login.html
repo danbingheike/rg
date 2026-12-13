@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>登入｜管院空間借用</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="login-page">
+<main class="login-wrap">
+    <section class="login-intro" aria-hidden="true">
+        <p class="login-kicker">管理學院</p>
+        <h1 class="login-title">空間與物品<br>預約借用</h1>
+        <p class="login-desc">挑一間教室，拖一段時間，<br>鑰匙、投影筆、筆電一次借齊。</p>
+        <div class="login-grid">
+            {% for i in range(35) %}<span class="{{ 'on' if i in [3, 4, 9, 16, 17, 18, 26, 31] }}"></span>{% endfor %}
+        </div>
+    </section>
+
+    <section class="login-card">
+        <h2>登入</h2>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for cat, msg in messages %}<p class="notice is-{{ cat }}" role="alert">{{ msg }}</p>{% endfor %}
+        {% endwith %}
+        <form method="post" class="stack">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="field">
+                <span>帳號</span>
+                <input name="username" value="{{ username }}" autocomplete="username" required autofocus>
+            </label>
+            <label class="field">
+                <span>密碼</span>
+                <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <button class="btn btn-primary btn-block">登入</button>
+        </form>
+        <p class="login-hint">demo 帳號：admin／user1～user3（密碼見 README）</p>
+    </section>
+</main>
+</body>
+</html>
