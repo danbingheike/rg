@@ -114,6 +114,65 @@
         root.replaceChildren(grid, legend);
     }
 
-    window.WeekGrid = { load, state, toMin, toTime };
+    // ---- 拖選空白時段 → 通知預約抽屜 ----
+    let drag = null;
+    const blocked = (day, s) => s < 0 || s >= state.slots || state.busy.has(`${day}|${s}`) || isPast(day, s);
+    const cellAt = (x, y) => document.elementFromPoint(x, y)?.closest('.wg-cell');
+
+    function paint(day, lo, hi) {
+        root.querySelectorAll('.wg-cell.is-sel').forEach((c) => c.classList.remove('is-sel'));
+        if (day === null) return;
+        root.querySelectorAll(`.wg-cell[data-day="${day}"]`).forEach((c) => {
+            const s = Number(c.dataset.slot);
+            if (s >= lo && s <= hi) c.classList.add('is-sel');
+        });
+    }
+
+    root.addEventListener('pointerdown', (e) => {
+        const cell = e.target.closest('.wg-cell');
+        if (!cell || e.button !== 0) return;
+        const s = Number(cell.dataset.slot);
+        if (blocked(cell.dataset.day, s)) return;
+        e.preventDefault();
+        drag = { day: cell.dataset.day, a: s, b: s, moved: false };
+        paint(drag.day, s, s);
+    });
+
+    document.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const cell = cellAt(e.clientX, e.clientY);
+        if (!cell || cell.dataset.day !== drag.day) return;
+        const target = Number(cell.dataset.slot);
+        // 從起點往目標延伸，碰到已被預約或已過去的格子就停
+        const dir = target >= drag.a ? 1 : -1;
+        let b = drag.a;
+        while (b !== target && !blocked(drag.day, b + dir)) b += dir;
+        if (b !== drag.b) drag.moved = true;
+        drag.b = b;
+        paint(drag.day, Math.min(drag.a, b), Math.max(drag.a, b));
+    });
+
+    document.addEventListener('pointerup', () => {
+        if (!drag) return;
+        let lo = Math.min(drag.a, drag.b);
+        let hi = Math.max(drag.a, drag.b);
+        // 只點一下：預設一小時（下一格可用的話）
+        if (!drag.moved && lo === hi && !blocked(drag.day, hi + 1)) hi += 1;
+        paint(drag.day, lo, hi);
+        root.dispatchEvent(new CustomEvent('slot:selected', {
+            bubbles: true,
+            detail: {
+                day: drag.day,
+                start: toTime(state.open + lo * state.step),
+                end: toTime(state.open + (hi + 1) * state.step),
+            },
+        }));
+        drag = null;
+    });
+
+    // 抽屜關掉時清掉選取
+    document.addEventListener('drawer:closed', () => paint(null));
+
+    window.WeekGrid = { load, state, toMin, toTime, isPast };
     load();
 })();

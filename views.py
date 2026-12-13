@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from flask import Blueprint, abort, g, render_template, request
 
+import reservations as rsv
 from auth import admin_required, login_required
 from db import get_db
 
@@ -44,6 +45,8 @@ def rooms():
         abort(404)
     return render_template(
         "rooms.html", rooms=room_list, room=room, monday=monday, sunday=sunday,
+        items=db.execute("SELECT * FROM items ORDER BY id").fetchall(),
+        slots=rsv.time_slots(),
         prev_week=(monday - timedelta(days=7)).isoformat(),
         next_week=(monday + timedelta(days=7)).isoformat(),
         this_week=week_start(None).isoformat(),
