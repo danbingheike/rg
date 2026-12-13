@@ -17,6 +17,10 @@ def create_app(test_config=None):
         app.config.update(test_config)
     os.makedirs(app.instance_path, exist_ok=True)
 
+    import db
+
+    db.init_app(app)
+
     @app.get("/")
     def index():
         return "空間／物品預約借用模組：開發中"
