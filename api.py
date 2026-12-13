@@ -1,5 +1,5 @@
 """給前端 fetch 用的 JSON API。"""
-from datetime import timedelta
+from datetime import date, timedelta
 
 from flask import Blueprint, abort, g, request
 
@@ -54,3 +54,35 @@ def room_week(room_id):
         "slot_minutes": rsv.SLOT_MINUTES,
         "reservations": out,
     }
+
+
+@bp.get("/availability")
+@login_required
+def availability():
+    """某個時段每樣物品還剩多少，抽屜改時間時即時更新。"""
+    day = request.args.get("day", "")
+    start, end = request.args.get("start", ""), request.args.get("end", "")
+    if not (rsv.valid_time(start) and rsv.valid_time(end) and start < end):
+        return {"error": "時間不正確"}, 400
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return {"error": "日期不正確"}, 400
+    return {"items": rsv.available_items(get_db(), day, start, end)}
+
+
+@bp.post("/reservations")
+@login_required
+def create_reservation():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return {"errors": ["資料格式不正確"]}, 400
+    db = get_db()
+    # 鎖住寫入，避免兩個人同時搶同一個時段都通過檢查
+    db.execute("BEGIN IMMEDIATE")
+    clean, errors = rsv.validate_new(db, data)
+    if errors:
+        db.rollback()
+        return {"errors": errors}, 422
+    new_id = rsv.create(db, g.user["id"], clean)
+    return {"id": new_id, "message": "已送出預約，等待管理員審核"}, 201

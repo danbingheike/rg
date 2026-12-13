@@ -4,7 +4,7 @@
 """
 import os
 
-from flask import Flask, g, redirect, url_for
+from flask import Flask, g, redirect, request, url_for
 
 
 def create_app(test_config=None):
@@ -28,6 +28,15 @@ def create_app(test_config=None):
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(api.bp)
+
+    @app.errorhandler(400)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    def http_error(err):
+        # /api/ 底下一律回 JSON，前端才能顯示原因
+        if request.path.startswith("/api/"):
+            return {"errors": [err.description]}, err.code
+        return err
 
     @app.get("/")
     @auth.login_required

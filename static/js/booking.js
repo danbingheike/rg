@@ -51,7 +51,8 @@
         describe();
         drawer.hidden = false;
         backdrop.hidden = false;
-        requestAnimationFrame(() => drawer.classList.add('is-open'));
+        void drawer.offsetWidth; // 先讓瀏覽器排版，滑入動畫才會出現
+        drawer.classList.add('is-open');
         form.elements.purpose.focus();
     }
 
@@ -92,10 +93,86 @@
         setQty(row, Number(row.querySelector('.step-qty').value) + Number(btn.dataset.step));
     });
 
-    form.addEventListener('submit', (e) => {
+    // ---- 物品剩餘數量：日期或時間一改就重抓 ----
+    let availSeq = 0;
+    async function refreshItems() {
+        const { day, start, end } = form.elements;
+        if (!day.value || start.value >= end.value) return;
+        const seq = ++availSeq;
+        const q = new URLSearchParams({ day: day.value, start: start.value, end: end.value });
+        const res = await fetch(`/api/availability?${q}`);
+        if (!res.ok || seq !== availSeq) return;
+        const { items } = await res.json();
+        for (const it of items) {
+            const row = form.querySelector(`.item-row[data-id="${it.id}"]`);
+            if (!row) continue;
+            const left = Math.max(it.remaining, 0);
+            row.dataset.max = left;
+            row.querySelector('.item-left').textContent = left ? `剩 ${left}` : '已借完';
+            row.classList.toggle('is-out', left === 0);
+            setQty(row, Number(row.querySelector('.step-qty').value));
+        }
+    }
+    form.addEventListener('change', (e) => {
+        if (['day', 'start', 'end'].includes(e.target.name)) refreshItems();
+    });
+    document.addEventListener('slot:selected', refreshItems);
+    document.getElementById('openDrawer')?.addEventListener('click', refreshItems);
+
+    // ---- 送出 ----
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const submitBtn = document.getElementById('bookSubmit');
+
+    form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        showErrors(['送出功能下一步串接。']);
+        const f = form.elements;
+        const errors = [];
+        if (!f.purpose.value.trim()) errors.push('請填寫用途');
+        if (f.start.value >= f.end.value) errors.push('結束時間要晚於開始時間');
+        if (errors.length) { showErrors(errors); return; }
+
+        const items = {};
+        form.querySelectorAll('.item-row').forEach((row) => {
+            const qty = Number(row.querySelector('.step-qty').value);
+            if (qty > 0) items[row.dataset.id] = qty;
+        });
+
+        submitBtn.disabled = true;
+        try {
+            const res = await fetch('/api/reservations', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+                body: JSON.stringify({
+                    room_id: f.room_id.value, day: f.day.value, start: f.start.value,
+                    end: f.end.value, purpose: f.purpose.value.trim(), items,
+                }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showErrors(body.errors || [body.error || '送出失敗，請稍後再試']);
+                return;
+            }
+            form.elements.purpose.value = '';
+            form.querySelectorAll('.item-row').forEach((row) => setQty(row, 0));
+            close();
+            toast(body.message);
+            window.WeekGrid?.load();
+        } catch {
+            showErrors(['連線失敗，請確認網路後再試']);
+        } finally {
+            submitBtn.disabled = false;
+        }
     });
 
-    window.Booking = { open, close, setQty, showErrors };
+    function toast(message) {
+        const t = document.createElement('div');
+        t.className = 'toast';
+        t.setAttribute('role', 'status');
+        t.textContent = message;
+        document.body.append(t);
+        requestAnimationFrame(() => t.classList.add('is-in'));
+        setTimeout(() => { t.classList.remove('is-in'); setTimeout(() => t.remove(), 300); }, 3200);
+    }
+
+    window.Booking = { open, close, setQty, showErrors, toast };
 })();
