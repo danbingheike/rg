@@ -6,8 +6,11 @@ import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
+import functools
+
 import click
 from flask import current_app, g
+from flask.cli import with_appcontext
 from werkzeug.security import generate_password_hash
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -38,6 +41,12 @@ ITEMS = [
 ]
 
 
+@functools.lru_cache(maxsize=None)
+def _hash(password):
+    # 同一次執行裡同樣的密碼只雜湊一次（重建資料庫、跑測試比較快）
+    return generate_password_hash(password)
+
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(current_app.config["DATABASE"])
@@ -62,7 +71,7 @@ def init_db(today=None):
 def seed(db, today):
     db.executemany(
         "INSERT INTO users (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
-        [(u, generate_password_hash(p), n, r) for u, p, n, r in USERS],
+        [(u, _hash(p), n, r) for u, p, n, r in USERS],
     )
     db.executemany("INSERT INTO rooms (code, name, capacity) VALUES (?, ?, ?)", ROOMS)
     db.executemany("INSERT INTO items (name, quantity) VALUES (?, ?)", ITEMS)
@@ -107,6 +116,7 @@ def seed(db, today):
 
 
 @click.command("init-db")
+@with_appcontext
 def init_db_command():
     """清空並重建資料庫，放入範例資料。"""
     init_db()
