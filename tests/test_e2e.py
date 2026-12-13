@@ -468,3 +468,44 @@ def test_board_search(browser, base_url):
     admin.wait_for_url(re.compile(r"/admin/board$"))
     assert admin.locator(".board-found").count() == 0
     admin.close()
+
+
+# ---- 手機 ----
+
+@pytest.fixture
+def phone(browser, base_url):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    pg = ctx.new_page()
+    pg.base = base_url
+    yield pg
+    ctx.close()
+
+
+def test_phone_tap_opens_drawer_and_it_stays_open(phone):
+    """手機點一下格子：抽屜要打開，而且不能被補發的 click 立刻關掉。"""
+    login(phone, "user2")
+    phone.wait_for_selector(".wg-cell")
+    cell = phone.locator(".wg-cell:not(.is-past):not(.is-busy)").nth(30)
+    cell.scroll_into_view_if_needed()
+    box = cell.bounding_box()
+    phone.touchscreen.tap(box["x"] + 5, box["y"] + 5)
+    phone.wait_for_timeout(600)
+    assert phone.locator("#drawer.is-open").count() == 1
+    start, end = phone.input_value("select[name=start]"), phone.input_value("select[name=end]")
+    assert start < end
+    phone.locator("#drawerBackdrop").dispatch_event("pointerdown")
+    phone.wait_for_timeout(350)
+    assert phone.locator("#drawer").is_hidden()
+
+
+def test_phone_pages_fit_screen(phone):
+    """手機上不會整頁左右捲；看板一欄一欄往下排。"""
+    login(phone, "admin")
+    phone.wait_for_selector(".bcol")
+    assert phone.evaluate("document.documentElement.scrollWidth") <= 390
+    for col in phone.locator(".bcol").all():
+        b = col.bounding_box()
+        assert b["x"] >= 0 and b["x"] + b["width"] <= 390
+    for path in ("/rooms", "/mine"):
+        phone.goto(phone.base + path)
+        assert phone.evaluate("document.documentElement.scrollWidth") <= 390, path

@@ -75,6 +75,7 @@ a { color: var(--green-600); }
     cursor: pointer;
     text-decoration: none;
     transition: background .15s, border-color .15s, color .15s;
+    white-space: nowrap;
 }
 .btn-primary { background: var(--amber-500); color: var(--green-900); }
 .btn-primary:hover { background: var(--amber-600); }
@@ -361,7 +362,10 @@ a { color: var(--green-600); }
     grid-template-rows: 48px repeat(var(--slots), var(--row));
     min-width: 720px;
     user-select: none;
-    touch-action: none;
+    touch-action: pan-x pan-y; /* 手機可以捲動；選時段用點的 */
+}
+@media (hover: hover) and (pointer: fine) {
+    .week-grid { touch-action: none; } /* 有滑鼠的電腦：拖選 */
 }
 .wg-corner { grid-column: 1; grid-row: 1; }
 .wg-day {
@@ -782,3 +786,23 @@ a { color: var(--green-600); }
 .board-search input:focus { outline: none; border-color: var(--green-600); box-shadow: 0 0 0 3px rgb(43 99 82 / 18%); }
 .board-found { color: var(--muted); font-weight: 600; }
 .bcol-more { text-align: center; font-size: 14px; font-weight: 600; padding: 4px; }
+
+/* ---------- 手機（窄螢幕） ---------- */
+@media (max-width: 860px) {
+    .room-list {
+        display: flex;
+        overflow-x: auto;
+        gap: 8px;
+        padding-bottom: 6px;
+        scroll-snap-type: x mandatory;
+    }
+    .room-item { flex: 0 0 160px; scroll-snap-align: start; }
+    .room-name { font-size: 13px; }
+    .page-head { flex-wrap: wrap; align-items: center; }
+    .week-head { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+    .board { grid-template-columns: 1fr; overflow-x: visible; }
+    .card-grid { grid-template-columns: 1fr; }
+    .drawer-body { padding: 16px 18px 24px; }
+}

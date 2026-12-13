@@ -194,6 +194,13 @@
         drag = null;
     });
 
+    // 手機上手指滑動會變成捲動頁面，瀏覽器送 pointercancel：放棄這次選取
+    document.addEventListener('pointercancel', () => {
+        if (!drag) return;
+        drag = null;
+        paint(null);
+    });
+
     // 抽屜關掉時清掉選取
     document.addEventListener('drawer:closed', () => paint(null));
 

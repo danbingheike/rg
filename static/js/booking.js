@@ -79,7 +79,8 @@
     document.addEventListener('slot:selected', (e) => open(e.detail));
     document.getElementById('openDrawer')?.addEventListener('click', () => open(nextSlot()));
     document.getElementById('drawerClose').addEventListener('click', close);
-    backdrop.addEventListener('click', close);
+    // 用 pointerdown：手機點格子後瀏覽器會補發一個 click，落在剛出現的遮罩上會把抽屜立刻關掉
+    backdrop.addEventListener('pointerdown', close);
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && !drawer.hidden) close();
     });
