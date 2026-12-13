@@ -92,6 +92,9 @@
             const s0 = (toMin(r.start) - state.open) / state.step;
             const s1 = (toMin(r.end) - state.open) / state.step;
             const block = el('div', `wg-block st-${r.status}` + (r.mine ? ' is-mine' : ''));
+            // 一小時以內的預約塊比較矮：一小時只留時間＋用途兩行，半小時擠成一行
+            if (s1 - s0 <= 2) block.classList.add('is-short');
+            if (s1 - s0 === 1) block.classList.add('is-tiny');
             block.style.gridColumn = d + 2;
             block.style.gridRow = `${s0 + 2} / ${s1 + 2}`;
             block.append(

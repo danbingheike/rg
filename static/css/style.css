@@ -550,3 +550,10 @@ a { color: var(--green-600); }
     50% { box-shadow: inset 0 0 0 2px var(--green-900), 0 0 0 6px rgb(227 163 59 / 55%); }
 }
 .wg-block.is-new { animation: flash-new 1s ease-in-out 3; }
+
+/* 短的預約塊：狀態靠顏色就看得出來，少放一行字 */
+.wg-block.is-short { padding: 3px 8px; }
+.wg-block.is-short .wg-block-meta { display: none; }
+.wg-block.is-tiny { flex-direction: row; align-items: center; gap: 6px; padding: 0 6px; margin: 1px 3px; }
+.wg-block.is-tiny .wg-block-time { flex: none; font-size: 11px; }
+.wg-block.is-tiny .wg-block-title { font-size: 12px; }
