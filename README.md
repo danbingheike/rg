@@ -40,6 +40,16 @@ python -m flask --app app init-db
 
 僅供 demo，不可用於正式環境。
 
+## 測試
+
+```bash
+python -m pytest                 # 全部（含瀏覽器實測）
+python -m pytest --ignore=tests/test_e2e.py   # 只跑不開瀏覽器的部分
+```
+
+瀏覽器實測（`tests/test_e2e.py`）用 Playwright 開本機 Edge，需要另外 `pip install playwright`；
+沒裝或沒有 Edge 時會自動略過。測試都用暫存資料庫，不會動到 `instance/rg.db`。
+
 ## 目錄結構
 
 ```
@@ -53,6 +63,7 @@ python -m flask --app app init-db
 ├─ templates/        Jinja 模板（base 為左側側欄版面）
 ├─ static/css/       手寫樣式
 ├─ static/js/        week.js 週格子與拖選、booking.js 預約抽屜
+├─ tests/            pytest：test_auth、test_rules、test_booking、test_e2e（瀏覽器）
 ├─ requirements.txt
 ├─ 規劃.md           需求、與期末demo 的區隔、資料表、頁面、開發階段
 └─ 開發日誌/         依月份記錄每次改動
