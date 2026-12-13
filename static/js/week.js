@@ -102,7 +102,8 @@
                 el('strong', 'wg-block-title', r.purpose),
                 el('span', 'wg-block-meta', [r.status_label, r.user, r.mine ? '我的' : null].filter(Boolean).join('・')),
             );
-            block.title = `${r.start}–${r.end} ${r.purpose}（${r.status_label}）`;
+            // 滑鼠移上去看完整資訊（短的預約塊沒有空間顯示申請人和狀態）
+            block.title = `${r.start}–${r.end} ${r.purpose}（${[r.status_label, r.user].filter(Boolean).join('・')}）`;
             block.dataset.id = r.id;
             grid.append(block);
         }
