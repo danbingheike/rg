@@ -216,3 +216,22 @@ def cancel(db, reservation_id, user_id):
     )
     db.commit()
     return cur.rowcount == 1
+
+
+def add_flags(cards, now=None):
+    """看板卡片上的小標籤：今天、已過時段、未領用、逾時未還。"""
+    now = now or datetime.now()
+    today, hm = now.date().isoformat(), now.strftime("%H:%M")
+    for r in cards:
+        ended = r["day"] < today or (r["day"] == today and r["end_time"] <= hm)
+        flags = []
+        if r["day"] == today:
+            flags.append(("今天", "is-today"))
+        if ended and r["status"] == "pending":
+            flags.append(("已過時段", "is-bad"))
+        elif ended and r["status"] == "approved":
+            flags.append(("未領用", "is-bad"))
+        elif ended and r["status"] == "checked_out":
+            flags.append(("逾時未還", "is-bad"))
+        r["flags"] = flags
+    return cards

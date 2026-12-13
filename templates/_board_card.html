@@ -1,0 +1,49 @@
+{# 看板上的一張卡片：頁面第一次載入、和 API 操作後回傳都用這個 #}
+<article class="bcard" id="b{{ r.id }}" data-id="{{ r.id }}" data-status="{{ r.status }}">
+    <header class="bcard-head">
+        <span class="bcard-room">{{ r.room_code }}</span>
+        <span class="bcard-when">{{ r.day_label }} {{ r.start_time }}–{{ r.end_time }}</span>
+        {% for flag, cls in r.flags %}<span class="flag {{ cls }}">{{ flag }}</span>{% endfor %}
+    </header>
+    <h3 class="bcard-title">{{ r.purpose }}</h3>
+    <p class="bcard-who">{{ r.user_name }} <small>@{{ r.username }}</small></p>
+
+    {% if r['items'] %}
+        <ul class="tags">{% for it in r['items'] %}<li>{{ it.name }} × {{ it.qty }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    {% if r.status in ('returned', 'rejected', 'cancelled') %}
+        <p class="bcard-end"><span class="badge st-{{ r.status }}">{{ r.status_label }}</span>
+            {% if r.status == 'returned' and r.returned_at %}<time>{{ r.returned_at[5:16] }}</time>{% endif %}
+        </p>
+    {% endif %}
+    {% if r.review_note %}
+        <p class="rcard-note {{ 'is-bad' if r.status == 'rejected' }}"><span>意見：</span>{{ r.review_note }}</p>
+    {% endif %}
+
+    {% if r.status == 'pending' %}
+        <div class="bcard-actions">
+            <button type="button" class="btn btn-primary btn-small" data-open="approve">核准</button>
+            <button type="button" class="btn btn-ghost btn-small" data-open="reject">退件</button>
+        </div>
+        <div class="decide" hidden>
+            <label class="field">
+                <span class="decide-label">審核意見</span>
+                <textarea rows="2" maxlength="200"></textarea>
+            </label>
+            <div class="bcard-actions">
+                <button type="button" class="btn btn-small decide-go"></button>
+                <button type="button" class="btn btn-ghost btn-small" data-close>先不要</button>
+            </div>
+        </div>
+    {% elif r.status == 'approved' %}
+        <div class="bcard-actions">
+            <button type="button" class="btn btn-primary btn-small" data-action="checkout">註記借出</button>
+        </div>
+    {% elif r.status == 'checked_out' %}
+        <div class="bcard-actions">
+            <button type="button" class="btn btn-primary btn-small" data-action="return">註記歸還</button>
+        </div>
+    {% endif %}
+    <p class="notice is-error bcard-error" role="alert" hidden></p>
+</article>

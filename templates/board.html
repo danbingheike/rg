@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}借用看板{% endblock %}
+{% block heading %}借用看板{% endblock %}
+{% block subheading %}<p class="page-sub">每張卡片代表一筆預約，處理完就往右移一欄。</p>{% endblock %}
+
+{% block content %}
+<div class="board" id="board">
+    {% for col in columns %}
+    <section class="bcol bcol-{{ col.key }}" data-col="{{ col.key }}" aria-labelledby="col-{{ col.key }}">
+        <header class="bcol-head">
+            <h2 id="col-{{ col.key }}"><i class="bcol-dot" aria-hidden="true"></i>{{ col.title }}</h2>
+            <span class="bcol-count" data-count>{{ col.cards|length }}</span>
+        </header>
+        <p class="bcol-hint">{{ col.hint }}</p>
+        <div class="bcol-list" data-list>
+            {% for r in col.cards %}{% include '_board_card.html' %}{% endfor %}
+            <p class="bcol-empty">沒有卡片</p>
+        </div>
+    </section>
+    {% endfor %}
+</div>
+{% endblock %}

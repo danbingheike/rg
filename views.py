@@ -82,8 +82,29 @@ def cancel(reservation_id):
     return redirect(url_for("main.mine"))
 
 
+BOARD_COLUMNS = [
+    # key, 標題, 說明, 包含的狀態
+    ("pending", "待審核", "核准或退件（退件要寫原因）", ("pending",)),
+    ("approved", "待領用", "來拿鑰匙和物品時按「註記借出」", ("approved",)),
+    ("checked_out", "借出中", "歸還時確認物品，按「註記歸還」", ("checked_out",)),
+    ("ended", "已結束", "最近 30 筆：已歸還、退件、取消", rsv.ENDED),
+]
+
+
+def board_columns(db):
+    cols = []
+    for key, title, hint, statuses in BOARD_COLUMNS:
+        marks = ",".join("?" * len(statuses))
+        if key == "ended":
+            cards = rsv.fetch_cards(db, f"r.status IN ({marks})", statuses,
+                                    order="r.day DESC, r.start_time DESC", limit=30)
+        else:
+            cards = rsv.fetch_cards(db, f"r.status IN ({marks})", statuses)
+        cols.append({"key": key, "title": title, "hint": hint, "cards": rsv.add_flags(cards)})
+    return cols
+
+
 @bp.get("/admin/board")
 @admin_required
 def board():
-    return render_template("placeholder.html", heading="借用看板",
-                           message="管理員看板：階段 4 製作中。")
+    return render_template("board.html", columns=board_columns(get_db()))
