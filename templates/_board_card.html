@@ -1,5 +1,6 @@
 {# 看板上的一張卡片：頁面第一次載入、和 API 操作後回傳都用這個 #}
-<article class="bcard" id="b{{ r.id }}" data-id="{{ r.id }}" data-status="{{ r.status }}">
+<article class="bcard" id="b{{ r.id }}" data-id="{{ r.id }}" data-status="{{ r.status }}"
+         data-sort="{{ r.day }} {{ r.start_time }}">
     <header class="bcard-head">
         <span class="bcard-room">{{ r.room_code }}</span>
         <span class="bcard-when">{{ r.day_label }} {{ r.start_time }}–{{ r.end_time }}</span>
