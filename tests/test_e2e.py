@@ -288,3 +288,37 @@ def test_logout(page):
     page.wait_for_url(re.compile(r"/login"))
     page.goto(page.base + "/rooms")
     assert "/login" in page.url
+
+
+# ---- 我的借用 ----
+
+def test_mine_cards_and_cancel(page):
+    login(page, "user1")
+    day = future(20)
+    goto_week(page, 6, day)
+    page.click("#openDrawer")
+    page.fill("input[name=day]", day)
+    page.dispatch_event("input[name=day]", "change")
+    page.select_option("select[name=start]", "15:00")
+    page.select_option("select[name=end]", "16:00")
+    page.fill("input[name=purpose]", "要取消的預約")
+    page.locator('.item-row[data-id="2"] [data-step="1"]').click()
+    page.click("#bookSubmit")
+    page.wait_for_selector(".wg-block.is-new")
+
+    page.click("text=我的借用")
+    card = page.locator(".rcard", has_text="要取消的預約")
+    assert "待審核" in card.inner_text() and "投影筆 × 1" in card.inner_text()
+    assert card.locator(".progress .is-done").count() == 1
+
+    page.once("dialog", lambda d: d.dismiss())     # 按「取消」→ 不會取消
+    card.locator("button", has_text="取消預約").click()
+    assert page.locator(".rcard", has_text="要取消的預約").count() == 1
+
+    page.once("dialog", lambda d: d.accept())
+    card.locator("button", has_text="取消預約").click()
+    page.wait_for_selector(".notice.is-ok")
+    assert page.locator(".rcard", has_text="要取消的預約").count() == 0
+    page.click(".chips a >> nth=1")
+    assert "已取消" in page.locator(".rcard", has_text="要取消的預約").inner_text()
+    assert page.errors == []

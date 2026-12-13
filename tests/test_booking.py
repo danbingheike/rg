@@ -168,3 +168,60 @@ def test_admin_can_book_too(as_user):
 def test_init_db_command(app):
     result = app.test_cli_runner().invoke(args=["init-db"])
     assert "資料庫已重建" in result.output
+
+
+# ---- 我的借用、取消 ----
+
+def test_mine_lists_only_own_reservations(as_user):
+    html = as_user("user2").get("/mine").get_data(as_text=True)
+    assert "社團幹部會議" in html and "期末報告排練" in html   # user2 的
+    assert "系學會說明會" not in html                           # user3 的
+
+
+def test_mine_done_tab_shows_rejection_note(as_user):
+    html = as_user("user3").get("/mine?show=done").get_data(as_text=True)
+    assert "小組面試" in html and "該時段會議室已保留給系務會議" in html
+
+
+def test_mine_progress_steps(as_user):
+    html = as_user("user2").get("/mine").get_data(as_text=True)
+    assert html.count('class="is-done"') >= 3      # 借出中那筆：申請、核准、領用
+    assert "取消預約" in html                        # 待審核那筆可以取消
+
+
+def test_mine_bad_filter_falls_back(as_user):
+    assert as_user().get("/mine?show=xxx").status_code == 200
+
+
+def test_cancel_own_pending(as_user):
+    u = as_user("user1")
+    new_id = u.book(day=future(6)).get_json()["id"]
+    r = u.client.post(f"/mine/{new_id}/cancel", data={"csrf_token": u.token})
+    assert r.headers["Location"] == "/mine"
+    assert "已取消這筆預約" in u.get("/mine").get_data(as_text=True)
+    # 時段釋出：別人可以約同一段
+    assert as_user("user2").book(day=future(6)).status_code == 201
+
+
+def test_cannot_cancel_others_or_non_pending(as_user):
+    u = as_user("user1")
+    # 4 號是 user3 的待審核；1 號是 user1 自己但已歸還
+    for rid in (4, 1, 999):
+        u.client.post(f"/mine/{rid}/cancel", data={"csrf_token": u.token})
+        assert "只能取消自己還在待審核的預約" in u.get("/mine").get_data(as_text=True)
+    week = as_user("admin").get(f"/api/rooms/1/week?start={future(1)}").get_json()["reservations"]
+    assert any(x["id"] == 4 and x["status"] == "pending" for x in week)
+
+
+def test_cancel_needs_csrf(as_user):
+    u = as_user("user1")
+    new_id = u.book(day=future(6)).get_json()["id"]
+    assert u.client.post(f"/mine/{new_id}/cancel").status_code == 400
+
+
+def test_purpose_is_escaped_on_mine(as_user):
+    u = as_user("user1")
+    u.book(day=future(6), purpose="');alert(1);//<b>x</b>")
+    html = u.get("/mine").get_data(as_text=True)
+    assert "<b>x</b>" not in html
+    assert "alert(1)" not in html.split("onsubmit=")[1].split(">")[0]
