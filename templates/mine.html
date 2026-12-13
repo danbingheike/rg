@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}我的借用{% endblock %}
+{% block heading %}我的借用{% endblock %}
+{% block subheading %}<p class="page-sub">每一筆預約走到哪一步，看進度條就知道。</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('main.rooms') }}">＋ 預約教室</a>{% endblock %}
+
+{% block content %}
+<nav class="chips" aria-label="篩選">
+    <a href="{{ url_for('main.mine', show='active') }}" {% if show == 'active' %}aria-current="page"{% endif %}>
+        進行中 <b>{{ counts.active }}</b>
+    </a>
+    <a href="{{ url_for('main.mine', show='done') }}" {% if show == 'done' %}aria-current="page"{% endif %}>
+        已結束 <b>{{ counts.done }}</b>
+    </a>
+</nav>
+
+{% if not cards %}
+    <section class="panel empty">
+        {% if show == 'active' %}
+            <p>目前沒有進行中的預約。</p>
+            <a class="btn btn-primary" href="{{ url_for('main.rooms') }}">去預約教室</a>
+        {% else %}
+            <p>還沒有已結束的借用紀錄。</p>
+        {% endif %}
+    </section>
+{% else %}
+<div class="card-grid">
+    {% for r in cards %}
+    <article class="rcard st-line-{{ r.status }}" id="r{{ r.id }}">
+        <header class="rcard-head">
+            <div>
+                <p class="rcard-room">{{ r.room_code }}・{{ r.room_name }}</p>
+                <h2 class="rcard-title">{{ r.purpose }}</h2>
+            </div>
+            <span class="badge st-{{ r.status }}">{{ r.status_label }}</span>
+        </header>
+
+        <p class="rcard-when"><strong>{{ r.day_label }}</strong> {{ r.start_time }}–{{ r.end_time }}</p>
+
+        {% if r['items'] %}
+            <ul class="tags" aria-label="借用物品">
+                {% for it in r['items'] %}<li>{{ it.name }} × {{ it.qty }}</li>{% endfor %}
+            </ul>
+        {% endif %}
+
+        <ol class="progress" aria-label="進度">
+            {% for label, when, state in steps(r) %}
+                <li class="is-{{ state }}">
+                    <span class="progress-dot" aria-hidden="true"></span>
+                    <span class="progress-label">{{ label }}</span>
+                    {% if when %}<time>{{ when[5:16] }}</time>{% endif %}
+                </li>
+            {% endfor %}
+        </ol>
+
+        {% if r.review_note %}
+            <p class="rcard-note {{ 'is-bad' if r.status == 'rejected' }}">
+                <span>{{ r.reviewer_name or '管理員' }}：</span>{{ r.review_note }}
+            </p>
+        {% endif %}
+
+        <footer class="rcard-foot">
+            <a href="{{ url_for('main.rooms', room=r.room_id, week=week_of(r.day)) }}">在週格子查看</a>
+        </footer>
+    </article>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

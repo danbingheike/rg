@@ -58,8 +58,18 @@ def rooms():
 @bp.get("/mine")
 @login_required
 def mine():
-    return render_template("placeholder.html", heading="我的借用",
-                           message="借用紀錄卡片：階段 3 製作中。")
+    db = get_db()
+    show = request.args.get("show", "active")
+    if show not in ("active", "done"):
+        show = "active"
+    ended = ",".join("?" * len(rsv.ENDED))
+    active = rsv.fetch_cards(db, f"r.user_id = ? AND r.status NOT IN ({ended})",
+                             (g.user["id"], *rsv.ENDED))
+    done = rsv.fetch_cards(db, f"r.user_id = ? AND r.status IN ({ended})",
+                           (g.user["id"], *rsv.ENDED), order="r.day DESC, r.start_time DESC")
+    return render_template("mine.html", show=show, cards=active if show == "active" else done,
+                           counts={"active": len(active), "done": len(done)}, steps=rsv.steps,
+                           week_of=lambda day: week_start(day).isoformat())
 
 
 @bp.get("/admin/board")

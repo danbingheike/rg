@@ -152,3 +152,56 @@ def create(db, user_id, clean):
     )
     db.commit()
     return cur.lastrowid
+
+
+# ---- 顯示用：把預約整理成卡片需要的資料 ----
+
+ENDED = ("returned", "rejected", "cancelled")
+WEEKDAYS = "一二三四五六日"
+
+
+def fetch_cards(db, where="1 = 1", params=(), order="r.day, r.start_time", limit=None):
+    """預約＋教室＋申請人＋物品清單，給「我的借用」和管理員看板共用。"""
+    sql = (
+        "SELECT r.*, rm.code AS room_code, rm.name AS room_name,"
+        " u.name AS user_name, u.username, rv.name AS reviewer_name"
+        " FROM reservations r JOIN rooms rm ON rm.id = r.room_id"
+        " JOIN users u ON u.id = r.user_id LEFT JOIN users rv ON rv.id = r.reviewed_by"
+        f" WHERE {where} ORDER BY {order}"
+    )
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    rows = [dict(r) for r in db.execute(sql, params).fetchall()]
+    if not rows:
+        return rows
+    marks = ",".join("?" * len(rows))
+    items = {}
+    for it in db.execute(
+        "SELECT ri.reservation_id, i.name, ri.qty FROM reservation_items ri"
+        f" JOIN items i ON i.id = ri.item_id WHERE ri.reservation_id IN ({marks}) ORDER BY i.id",
+        [r["id"] for r in rows],
+    ):
+        items.setdefault(it["reservation_id"], []).append({"name": it["name"], "qty": it["qty"]})
+    for r in rows:
+        d = date.fromisoformat(r["day"])
+        r["items"] = items.get(r["id"], [])
+        r["status_label"] = STATUS_LABELS[r["status"]]
+        r["day_label"] = f"{d.month}/{d.day}（{WEEKDAYS[d.weekday()]}）"
+    return rows
+
+
+def steps(r):
+    """進度條：申請 → 核准 → 領用 → 歸還；退件、取消在第二步就結束。"""
+    if r["status"] == "rejected":
+        return [("申請", r["created_at"], "done"), ("退件", r["reviewed_at"], "bad")]
+    if r["status"] == "cancelled":
+        return [("申請", r["created_at"], "done"), ("已取消", None, "off")]
+    order = ["pending", "approved", "checked_out", "returned"]
+    reached = order.index(r["status"])
+    labels = [("申請", r["created_at"]), ("核准", r["reviewed_at"]),
+              ("領用", r["checked_out_at"]), ("歸還", r["returned_at"])]
+    out = []
+    for i, (label, when) in enumerate(labels):
+        state = "done" if i <= reached else ("next" if i == reached + 1 else "todo")
+        out.append((label, when, state))
+    return out
