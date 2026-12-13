@@ -15,7 +15,7 @@ from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
 
-PASSWORDS = {"admin": "admin123", "user1": "user123", "user2": "user123"}
+PASSWORDS = {"admin": "admin123", "user1": "user123", "user2": "user123", "user3": "user123"}
 
 
 def future(days):
@@ -91,6 +91,26 @@ def drag(pg, day, first, last):
 def room_count(pg, code):
     text = pg.locator(".room-item", has_text=code).locator(".room-meta").inner_text()
     return int(re.search(r"本週 (\d+) 筆", text).group(1))
+
+
+def book(pg, room, day, start, end, purpose):
+    """用「＋ 預約這間」開抽屜預約，等新預約出現。"""
+    goto_week(pg, room, day)
+    pg.click("#openDrawer")
+    pg.fill("input[name=day]", day)
+    pg.dispatch_event("input[name=day]", "change")
+    pg.select_option("select[name=start]", start)
+    pg.select_option("select[name=end]", end)
+    pg.fill("input[name=purpose]", purpose)
+    pg.click("#bookSubmit")
+    pg.wait_for_selector(".wg-block.is-new")
+
+
+def new_page(browser, base_url, username):
+    pg = browser.new_page(viewport={"width": 1500, "height": 900})
+    pg.base = base_url
+    login(pg, username)
+    return pg
 
 
 # ---- 使用者實際遇到的問題 ----
@@ -280,17 +300,27 @@ def test_item_stepper_respects_remaining(page, browser, base_url):
 # ---- 權限與隱私 ----
 
 def test_other_users_see_only_taken(page, browser, base_url):
+    owner = new_page(browser, base_url, "user1")
+    book(owner, 2, future(22), "13:00", "14:00", "隱私測試")
+    owner.close()
     login(page, "user2")
-    goto_week(page, 3, future(17))
+    goto_week(page, 2, future(22))
     texts = page.locator(".wg-block").all_inner_texts()
-    assert texts and all("先約的" not in t for t in texts)
+    assert texts and all("隱私測試" not in t for t in texts)
     assert any("已被預約" in t for t in texts)
 
 
-def test_admin_sees_who_booked(page):
+def test_admin_sees_who_booked(page, browser, base_url):
+    owner = new_page(browser, base_url, "user1")
+    book(owner, 2, future(23), "13:00", "15:00", "管理員看得到")
+    book(owner, 2, future(23), "16:00", "17:00", "短的也要知道是誰")
+    owner.close()
     login(page, "admin")
-    goto_week(page, 3, future(17))
-    assert any("王小明" in t for t in page.locator(".wg-block").all_inner_texts())
+    goto_week(page, 2, future(23))
+    texts = page.locator(".wg-block").all_inner_texts()
+    assert any("管理員看得到" in t and "王小明" in t for t in texts)
+    short = page.locator(".wg-block.is-short", has_text="短的也要知道是誰")
+    assert "王小明" in short.get_attribute("title")
 
 
 def test_logout(page):
@@ -431,10 +461,12 @@ def test_board_reject_needs_reason_and_updates_counts(page, browser, base_url):
 
 def test_board_stale_card_shows_error(browser, base_url):
     """兩個管理員分頁同時處理同一張卡片：後按的要看到錯誤，不會重複處理。"""
-    a1 = browser.new_page(); a1.base = base_url; login(a1, "admin")
-    a2 = browser.new_page(); a2.base = base_url; login(a2, "admin")
-    target = a1.locator('.bcol[data-col="pending"] .bcard').first
-    title = target.locator(".bcard-title").inner_text()
+    user = new_page(browser, base_url, "user3")
+    title = "兩個管理員搶著審"
+    book(user, 2, future(24), "10:00", "11:00", title)
+    user.close()
+    a1, a2 = new_page(browser, base_url, "admin"), new_page(browser, base_url, "admin")
+    target = a1.locator(".bcard", has_text=title)
     target.locator("[data-open=approve]").click()
     target.locator(".decide-go").click()
     a1.wait_for_selector(f'.bcol[data-col="approved"] .bcard:has-text("{title}")')
