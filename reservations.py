@@ -1,0 +1,145 @@
+"""預約的商業規則：時間檢查、教室重疊、物品剩餘數量。
+
+路由只負責收資料、回應；規則都放這裡，方便測試。
+"""
+import re
+from datetime import date, datetime
+
+OPEN, CLOSE = "08:00", "22:00"
+SLOT_MINUTES = 30
+
+# 這些狀態會佔住教室與物品
+ACTIVE = ("pending", "approved", "checked_out")
+
+STATUS_LABELS = {
+    "pending": "待審核",
+    "approved": "已核准",
+    "checked_out": "借出中",
+    "returned": "已歸還",
+    "rejected": "已退件",
+    "cancelled": "已取消",
+}
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def valid_time(value):
+    """HH:MM，且落在 30 分鐘的格線上。"""
+    m = _TIME_RE.match(value or "")
+    return bool(m) and int(m.group(2)) % SLOT_MINUTES == 0
+
+
+def time_slots():
+    """08:00、08:30 … 22:00，給下拉選單用。"""
+    out, h, m = [], 8, 0
+    while f"{h:02d}:{m:02d}" <= CLOSE:
+        out.append(f"{h:02d}:{m:02d}")
+        m += SLOT_MINUTES
+        h, m = h + m // 60, m % 60
+    return out
+
+
+def overlapping(db, room_id, day, start, end, exclude_id=None):
+    """同一教室、同一天、時段重疊、而且仍有效的預約。"""
+    return db.execute(
+        "SELECT * FROM reservations WHERE room_id = ? AND day = ? AND status IN (?, ?, ?)"
+        " AND start_time < ? AND end_time > ? AND id IS NOT ?",
+        (room_id, day, *ACTIVE, end, start, exclude_id),
+    ).fetchall()
+
+
+def available_items(db, day, start, end, exclude_id=None):
+    """每樣物品在這個時段還剩多少（所有教室共用同一批物品）。"""
+    rows = db.execute(
+        "SELECT i.id, i.name, i.quantity,"
+        " i.quantity - COALESCE((SELECT SUM(ri.qty) FROM reservation_items ri"
+        "   JOIN reservations r ON r.id = ri.reservation_id"
+        "   WHERE ri.item_id = i.id AND r.day = ? AND r.status IN (?, ?, ?)"
+        "   AND r.start_time < ? AND r.end_time > ? AND r.id IS NOT ?), 0) AS remaining"
+        " FROM items i ORDER BY i.id",
+        (day, *ACTIVE, end, start, exclude_id),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def validate_new(db, data, now=None):
+    """檢查一筆新預約。回傳 (整理好的資料, 錯誤訊息清單)。"""
+    now = now or datetime.now()
+    errors = []
+
+    try:
+        room_id = int(data.get("room_id"))
+    except (TypeError, ValueError):
+        room_id = None
+    room = room_id and db.execute("SELECT * FROM rooms WHERE id = ?", (room_id,)).fetchone()
+    if not room:
+        errors.append("請選擇教室")
+
+    day = str(data.get("day") or "")
+    try:
+        day_date = date.fromisoformat(day)
+    except ValueError:
+        day_date = None
+        errors.append("日期格式不正確")
+
+    start, end = str(data.get("start") or ""), str(data.get("end") or "")
+    if not (valid_time(start) and valid_time(end)):
+        errors.append("時間要以 30 分鐘為單位")
+    elif not (OPEN <= start < end <= CLOSE):
+        errors.append(f"時間要在 {OPEN}～{CLOSE} 之間，且結束晚於開始")
+    elif day_date and (day_date < now.date()
+                       or (day_date == now.date() and start <= now.strftime("%H:%M"))):
+        errors.append("不能預約已經過去的時間")
+
+    purpose = str(data.get("purpose") or "").strip()
+    if not purpose:
+        errors.append("請填寫用途")
+    elif len(purpose) > 100:
+        errors.append("用途請在 100 字以內")
+
+    items = {}
+    raw_items = data.get("items") or {}
+    if not isinstance(raw_items, dict):
+        raw_items = {}
+    for key, qty in raw_items.items():
+        try:
+            item_id, qty = int(key), int(qty)
+        except (TypeError, ValueError):
+            errors.append("物品數量不正確")
+            continue
+        if qty < 0:
+            errors.append("物品數量不正確")
+        elif qty > 0:
+            items[item_id] = qty
+
+    if errors:
+        return None, errors
+
+    if overlapping(db, room_id, day, start, end):
+        errors.append("這個時段教室已經有人預約了，請換一個時間")
+
+    stock = {i["id"]: i for i in available_items(db, day, start, end)}
+    for item_id, qty in items.items():
+        item = stock.get(item_id)
+        if item is None:
+            errors.append("找不到這項物品")
+        elif qty > item["remaining"]:
+            errors.append(f"{item['name']}這個時段只剩 {max(item['remaining'], 0)} 個")
+
+    clean = {"room_id": room_id, "day": day, "start": start, "end": end,
+             "purpose": purpose, "items": items}
+    return (None, errors) if errors else (clean, [])
+
+
+def create(db, user_id, clean):
+    cur = db.execute(
+        "INSERT INTO reservations (user_id, room_id, day, start_time, end_time, purpose)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (user_id, clean["room_id"], clean["day"], clean["start"], clean["end"], clean["purpose"]),
+    )
+    db.executemany(
+        "INSERT INTO reservation_items (reservation_id, item_id, qty) VALUES (?, ?, ?)",
+        [(cur.lastrowid, i, q) for i, q in clean["items"].items()],
+    )
+    db.commit()
+    return cur.lastrowid
