@@ -235,3 +235,56 @@ def add_flags(cards, now=None):
             flags.append(("逾時未還", "is-bad"))
         r["flags"] = flags
     return cards
+
+
+# ---- 管理員操作：狀態只能照順序走 ----
+
+TRANSITIONS = {
+    # 動作: (目前必須是, 變成, 中文)
+    "approve": ("pending", "approved", "核准"),
+    "reject": ("pending", "rejected", "退件"),
+    "checkout": ("approved", "checked_out", "註記借出"),
+    "return": ("checked_out", "returned", "註記歸還"),
+}
+
+
+def transition(db, reservation_id, action, admin_id, note="", now=None):
+    """執行一個管理員動作。成功回 None，失敗回 (HTTP 狀態碼, 錯誤訊息)。"""
+    now = now or datetime.now()
+    if action not in TRANSITIONS:
+        return 404, "不支援的操作"
+    frm, to, label = TRANSITIONS[action]
+    note = (note or "").strip()
+    if action == "reject" and not note:
+        return 422, "退件請寫原因，申請人才知道怎麼調整"
+    if len(note) > 200:
+        return 422, "意見請在 200 字以內"
+
+    r = db.execute("SELECT * FROM reservations WHERE id = ?", (reservation_id,)).fetchone()
+    if r is None:
+        return 404, "找不到這筆預約"
+    if r["status"] != frm:
+        return 409, f"這筆預約目前是「{STATUS_LABELS[r['status']]}」，不能{label}"
+    over = r["day"] < now.date().isoformat() or (
+        r["day"] == now.date().isoformat() and r["end_time"] <= now.strftime("%H:%M"))
+    if action in ("approve", "checkout") and over:
+        return 422, f"這筆預約的時段已經過了，不能{label}" + ("，請改用退件" if action == "approve" else "")
+
+    if action == "checkout" and r["day"] > now.date().isoformat():
+        return 422, "還沒到借用日期，當天再來領用"
+
+    stamp = now.strftime("%Y-%m-%d %H:%M:%S")
+    if action in ("approve", "reject"):
+        sql = ("UPDATE reservations SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?"
+               " WHERE id = ? AND status = ?")
+        args = (to, note, admin_id, stamp, reservation_id, frm)
+    else:
+        column = "checked_out_at" if action == "checkout" else "returned_at"
+        sql = f"UPDATE reservations SET status = ?, {column} = ? WHERE id = ? AND status = ?"
+        args = (to, stamp, reservation_id, frm)
+    # WHERE 再確認一次狀態：兩個管理員同時按，只有一個會成功
+    if db.execute(sql, args).rowcount != 1:
+        db.rollback()
+        return 409, "這筆預約剛被別人處理了，請重新整理"
+    db.commit()
+    return None

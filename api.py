@@ -1,10 +1,10 @@
 """給前端 fetch 用的 JSON API。"""
 from datetime import date, timedelta
 
-from flask import Blueprint, abort, g, request
+from flask import Blueprint, abort, g, render_template, request
 
 import reservations as rsv
-from auth import login_required
+from auth import admin_required, login_required
 from db import get_db
 from views import week_start
 
@@ -86,3 +86,25 @@ def create_reservation():
         return {"errors": errors}, 422
     new_id = rsv.create(db, g.user["id"], clean)
     return {"id": new_id, "message": "已送出預約，等待管理員審核"}, 201
+
+
+@bp.post("/admin/reservations/<int:reservation_id>/<action>")
+@admin_required
+def admin_action(reservation_id, action):
+    """看板上的核准／退件／借出／歸還；回傳更新後的卡片 HTML，前端直接換上去。"""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    error = rsv.transition(db, reservation_id, action, g.user["id"], data.get("note", ""))
+    if error:
+        code, message = error
+        return {"errors": [message]}, code
+    card = rsv.add_flags(rsv.fetch_cards(db, "r.id = ?", (reservation_id,)))[0]
+    pending = db.execute("SELECT COUNT(*) FROM reservations WHERE status = 'pending'").fetchone()[0]
+    column = card["status"] if card["status"] not in rsv.ENDED else "ended"
+    return {
+        "status": card["status"],
+        "column": column,
+        "html": render_template("_board_card.html", r=card),
+        "pending_count": pending,
+        "message": f"已{rsv.TRANSITIONS[action][2]}：{card['purpose']}",
+    }

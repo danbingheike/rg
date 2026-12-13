@@ -39,7 +39,7 @@ def admin_required(view):
     @functools.wraps(view)
     def wrapped(**kwargs):
         if g.user["role"] != "admin":
-            abort(403)
+            abort(403, description="只有管理員可以使用這個功能")
         return view(**kwargs)
 
     return wrapped
