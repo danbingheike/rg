@@ -539,3 +539,7 @@ a { color: var(--green-600); }
     transition: opacity .25s, transform .25s;
 }
 .toast.is-in { opacity: 1; transform: translateY(0); }
+
+.notice.is-info { background: var(--amber-100); color: #6b4a0e; display: flex; gap: 12px; flex-wrap: wrap; }
+.notice.is-info a { color: var(--green-700); font-weight: 700; }
+.week > .notice { margin-bottom: 12px; }

@@ -31,7 +31,8 @@ def week_start(value):
 @login_required
 def rooms():
     db = get_db()
-    monday = week_start(request.args.get("week"))
+    # 沒指定週 → 顯示最近還能預約的那一週（例如週日晚上直接跳到下週）
+    monday = week_start(request.args.get("week") or rsv.first_bookable_day().isoformat())
     sunday = monday + timedelta(days=6)
     room_list = db.execute(
         "SELECT r.*, (SELECT COUNT(*) FROM reservations x WHERE x.room_id = r.id"
@@ -50,6 +51,7 @@ def rooms():
         prev_week=(monday - timedelta(days=7)).isoformat(),
         next_week=(monday + timedelta(days=7)).isoformat(),
         this_week=week_start(None).isoformat(),
+        today=date.today().isoformat(),
     )
 
 

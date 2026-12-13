@@ -28,7 +28,8 @@
                 <a class="btn btn-ghost" href="{{ url_for('main.rooms', room=room.id, week=next_week) }}" aria-label="下一週">›</a>
             </div>
         </div>
-        <div id="week" class="week" data-room="{{ room.id }}" data-week="{{ monday.isoformat() }}">
+        <div id="week" class="week" data-room="{{ room.id }}" data-week="{{ monday.isoformat() }}"
+             data-next-url="{{ url_for('main.rooms', room=room.id, week=next_week) }}">
             <p class="empty">週格子載入中…</p>
         </div>
     </section>
@@ -50,7 +51,7 @@
 
         <label class="field">
             <span>日期</span>
-            <input type="date" name="day" required>
+            <input type="date" name="day" min="{{ today }}" required>
         </label>
         <div class="field-row">
             <label class="field">

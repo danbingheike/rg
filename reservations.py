@@ -3,7 +3,7 @@
 路由只負責收資料、回應；規則都放這裡，方便測試。
 """
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 OPEN, CLOSE = "08:00", "22:00"
 SLOT_MINUTES = 30
@@ -21,6 +21,15 @@ STATUS_LABELS = {
 }
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def first_bookable_day(now=None):
+    """還能預約的第一天：今天最後一格（21:30）開始前是今天，之後是明天。"""
+    now = now or datetime.now()
+    last_start = time_slots()[-2]
+    if now.strftime("%H:%M") < last_start:
+        return now.date()
+    return now.date() + timedelta(days=1)
 
 
 def valid_time(value):

@@ -111,7 +111,18 @@
                 legend.append(item);
             });
 
-        root.replaceChildren(grid, legend);
+        const parts = [grid, legend];
+        // 這一週已經沒有能約的時段（例如週日晚上看本週）→ 提示去下一週
+        const allPast = days.every((day) => isPast(day, slots - 1));
+        if (allPast && root.dataset.nextUrl) {
+            const tip = el('p', 'notice is-info');
+            const link = el('a', '', '看下一週 →');
+            link.href = root.dataset.nextUrl;
+            tip.append('這一週的時段都已經過去了，不能再預約。', link);
+            parts.unshift(tip);
+        }
+        root.replaceChildren(...parts);
+
     }
 
     // ---- 拖選空白時段 → 通知預約抽屜 ----
