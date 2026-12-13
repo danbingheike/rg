@@ -1,7 +1,7 @@
 """頁面路由：預約教室、我的借用、管理員看板。"""
 from datetime import date, timedelta
 
-from flask import Blueprint, abort, g, render_template, request
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 import reservations as rsv
 from auth import admin_required, login_required
@@ -70,6 +70,16 @@ def mine():
     return render_template("mine.html", show=show, cards=active if show == "active" else done,
                            counts={"active": len(active), "done": len(done)}, steps=rsv.steps,
                            week_of=lambda day: week_start(day).isoformat())
+
+
+@bp.post("/mine/<int:reservation_id>/cancel")
+@login_required
+def cancel(reservation_id):
+    if rsv.cancel(get_db(), reservation_id, g.user["id"]):
+        flash("已取消這筆預約，時段和物品已經釋出。", "ok")
+    else:
+        flash("只能取消自己還在待審核的預約。", "error")
+    return redirect(url_for("main.mine"))
 
 
 @bp.get("/admin/board")

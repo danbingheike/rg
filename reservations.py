@@ -205,3 +205,14 @@ def steps(r):
         state = "done" if i <= reached else ("next" if i == reached + 1 else "todo")
         out.append((label, when, state))
     return out
+
+
+def cancel(db, reservation_id, user_id):
+    """申請人取消自己還在待審核的預約。成功回 True。"""
+    cur = db.execute(
+        "UPDATE reservations SET status = 'cancelled'"
+        " WHERE id = ? AND user_id = ? AND status = 'pending'",
+        (reservation_id, user_id),
+    )
+    db.commit()
+    return cur.rowcount == 1

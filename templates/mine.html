@@ -61,6 +61,14 @@
 
         <footer class="rcard-foot">
             <a href="{{ url_for('main.rooms', room=r.room_id, week=week_of(r.day)) }}">在週格子查看</a>
+            {% if r.status == 'pending' %}
+                <form method="post" action="{{ url_for('main.cancel', reservation_id=r.id) }}"
+                      data-purpose="{{ r.purpose }}"
+                      onsubmit="return confirm('確定要取消「' + this.dataset.purpose + '」這筆預約嗎？');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-ghost btn-small">取消預約</button>
+                </form>
+            {% endif %}
         </footer>
     </article>
     {% endfor %}

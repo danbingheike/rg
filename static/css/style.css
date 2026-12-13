@@ -679,3 +679,5 @@ a { color: var(--green-600); }
 .progress .is-todo .progress-label, .progress .is-off .progress-label { color: var(--muted); font-weight: 500; }
 .progress .is-bad .progress-label { color: var(--danger); }
 .progress time { font-size: 11px; }
+.btn-small { padding: 5px 14px; font-size: 14px; }
+.btn-ghost.btn-small:hover { border-color: var(--danger); color: var(--danger); }
