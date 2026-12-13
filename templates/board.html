@@ -4,7 +4,17 @@
 {% block subheading %}<p class="page-sub">每張卡片代表一筆預約，處理完就往右移一欄。</p>{% endblock %}
 
 {% block content %}
-<div class="board" id="board">
+<form class="board-search" method="get" role="search">
+    <input type="search" name="q" value="{{ q }}" maxlength="50"
+           placeholder="搜尋申請人、教室、用途或日期（例如 12/14）" aria-label="搜尋借用紀錄">
+    <button class="btn btn-primary">搜尋</button>
+    {% if q %}
+        <span class="board-found">找到 {{ found }} 筆</span>
+        <a class="btn btn-ghost" href="{{ url_for('main.board') }}">清除</a>
+    {% endif %}
+</form>
+
+<div class="board" id="board" data-ended-limit="{{ 0 if (q or show_all) else limit }}">
     {% for col in columns %}
     <section class="bcol bcol-{{ col.key }}" data-col="{{ col.key }}" aria-labelledby="col-{{ col.key }}">
         <header class="bcol-head">
@@ -14,8 +24,11 @@
         <p class="bcol-hint">{{ col.hint }}</p>
         <div class="bcol-list" data-list>
             {% for r in col.cards %}{% include '_board_card.html' %}{% endfor %}
-            <p class="bcol-empty">沒有卡片</p>
+            <p class="bcol-empty">{{ '沒有符合的卡片' if q else '沒有卡片' }}</p>
         </div>
+        {% if col.key == 'ended' and not q and not show_all and col.total > limit %}
+            <a class="bcol-more" href="{{ url_for('main.board', all=1) }}">看全部 {{ col.total }} 筆 →</a>
+        {% endif %}
     </section>
     {% endfor %}
 </div>

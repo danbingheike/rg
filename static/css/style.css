@@ -766,3 +766,19 @@ a { color: var(--green-600); }
     to { box-shadow: 0 1px 2px rgb(15 42 34 / 8%); transform: none; }
 }
 .bcard.is-moved { animation: moved-in 1.2s ease-out; }
+
+/* 看板搜尋 */
+.board-search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.board-search input {
+    flex: 1;
+    min-width: 240px;
+    max-width: 460px;
+    font: inherit;
+    padding: 9px 14px;
+    border: 1.5px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+}
+.board-search input:focus { outline: none; border-color: var(--green-600); box-shadow: 0 0 0 3px rgb(43 99 82 / 18%); }
+.board-found { color: var(--muted); font-weight: 600; }
+.bcol-more { text-align: center; font-size: 14px; font-weight: 600; padding: 4px; }

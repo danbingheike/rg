@@ -201,6 +201,20 @@ def fetch_cards(db, where="1 = 1", params=(), order="r.day, r.start_time", limit
     return rows
 
 
+def search_clause(q):
+    """看板搜尋：申請人（姓名、帳號）、教室（代碼、名稱）、用途、日期（2026-12-14 或 12/14）。"""
+    q = (q or "").strip()[:50]
+    if not q:
+        return "", ()
+    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    like = f"%{escaped}%"
+    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})", q)
+    day_like = f"%-{int(m[1]):02d}-{int(m[2]):02d}" if m else like
+    cols = ["u.name", "u.username", "rm.code", "rm.name", "r.purpose"]
+    sql = " AND (" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols) + " OR r.day LIKE ? ESCAPE '\\')"
+    return sql, (like,) * len(cols) + (day_like,)
+
+
 def steps(r):
     """進度條：申請 → 核准 → 領用 → 歸還；退件、取消在第二步就結束。"""
     if r["status"] == "rejected":

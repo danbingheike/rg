@@ -3,7 +3,7 @@
     const board = document.getElementById('board');
     if (!board) return;
     const csrf = document.querySelector('meta[name="csrf-token"]').content;
-    const ENDED_LIMIT = 30;
+    const ENDED_LIMIT = Number(board.dataset.endedLimit) || 0; // 0 = 不裁（搜尋或看全部時）
 
     board.addEventListener('click', (e) => {
         const card = e.target.closest('.bcard');
@@ -85,7 +85,7 @@
         if (body.column === 'ended') {
             list.prepend(fresh); // 已結束：最新的在最上面
             const cards = list.querySelectorAll('.bcard');
-            if (cards.length > ENDED_LIMIT) cards[cards.length - 1].remove();
+            if (ENDED_LIMIT && cards.length > ENDED_LIMIT) cards[cards.length - 1].remove();
         } else {
             // 其他欄依日期時間排序插入
             const after = [...list.querySelectorAll('.bcard')].find((c) => c.dataset.sort > fresh.dataset.sort);

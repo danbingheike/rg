@@ -87,24 +87,37 @@ BOARD_COLUMNS = [
     ("pending", "待審核", "核准或退件（退件要寫原因）", ("pending",)),
     ("approved", "待領用", "來拿鑰匙和物品時按「註記借出」", ("approved",)),
     ("checked_out", "借出中", "歸還時確認物品，按「註記歸還」", ("checked_out",)),
-    ("ended", "已結束", "最近 30 筆：已歸還、退件、取消", rsv.ENDED),
+    ("ended", "已結束", "已歸還、退件、取消", rsv.ENDED),
 ]
+ENDED_LIMIT = 30
 
 
-def board_columns(db):
+def board_columns(db, q="", show_all=False):
+    extra, extra_args = rsv.search_clause(q)
     cols = []
     for key, title, hint, statuses in BOARD_COLUMNS:
         marks = ",".join("?" * len(statuses))
+        where, args = f"r.status IN ({marks}){extra}", (*statuses, *extra_args)
         if key == "ended":
-            cards = rsv.fetch_cards(db, f"r.status IN ({marks})", statuses,
-                                    order="r.day DESC, r.start_time DESC", limit=30)
+            # 沒搜尋時只列最近 30 筆；搜尋或按「看全部」就全列
+            limit = None if (q or show_all) else ENDED_LIMIT
+            cards = rsv.fetch_cards(db, where, args, order="r.day DESC, r.start_time DESC", limit=limit)
+            total = db.execute(
+                "SELECT COUNT(*) FROM reservations r JOIN rooms rm ON rm.id = r.room_id"
+                f" JOIN users u ON u.id = r.user_id WHERE {where}", args).fetchone()[0]
         else:
-            cards = rsv.fetch_cards(db, f"r.status IN ({marks})", statuses)
-        cols.append({"key": key, "title": title, "hint": hint, "cards": rsv.add_flags(cards)})
+            cards = rsv.fetch_cards(db, where, args)
+            total = len(cards)
+        cols.append({"key": key, "title": title, "hint": hint, "cards": rsv.add_flags(cards),
+                     "total": total})
     return cols
 
 
 @bp.get("/admin/board")
 @admin_required
 def board():
-    return render_template("board.html", columns=board_columns(get_db()))
+    q = request.args.get("q", "").strip()
+    show_all = request.args.get("all") == "1"
+    columns = board_columns(get_db(), q, show_all)
+    return render_template("board.html", columns=columns, q=q, show_all=show_all,
+                           found=sum(c["total"] for c in columns), limit=ENDED_LIMIT)
