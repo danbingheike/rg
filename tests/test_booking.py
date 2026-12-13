@@ -267,3 +267,53 @@ def test_board_html_is_escaped(as_user):
     as_user("user1").book(day=future(6), purpose="<script>alert(1)</script>")
     html = as_user("admin").get("/admin/board").get_data(as_text=True)
     assert "<script>alert(1)</script>" not in html
+
+
+# ---- 看板搜尋、看全部 ----
+
+def board_html(a, query=""):
+    return a.get(f"/admin/board{query}").get_data(as_text=True)
+
+
+def test_search_by_name_room_purpose_and_date(as_user):
+    a = as_user("admin")
+    assert board_html(a, "?q=陳大文").count('class="bcard"') == 2      # user3：說明會＋面試
+    assert board_html(a, "?q=user2").count('class="bcard"') == 2
+    assert board_html(a, "?q=M301").count('class="bcard"') == 1
+    assert board_html(a, "?q=讀書會").count('class="bcard"') == 1
+    day = future(1)
+    m, d = int(day[5:7]), int(day[8:10])
+    assert board_html(a, f"?q={m}/{d}").count('class="bcard"') == 2    # 明天：讀書會＋說明會
+    assert board_html(a, f"?q={day}").count('class="bcard"') == 2
+    assert "找到 2 筆" in board_html(a, f"?q={day}")
+
+
+def test_search_wildcards_are_literal(as_user):
+    a = as_user("admin")
+    assert board_html(a, "?q=%25").count('class="bcard"') == 0    # 搜「%」不會變成全部
+    assert board_html(a, "?q=_").count('class="bcard"') == 0
+    as_user("user1").book(day=future(6), purpose="100% 滿座")
+    assert board_html(a, "?q=%25").count('class="bcard"') == 1
+
+
+def test_search_no_result_and_clear(as_user):
+    html = board_html(as_user("admin"), "?q=不存在的東西")
+    assert "找到 0 筆" in html and "沒有符合的卡片" in html and "清除" in html
+
+
+def test_ended_column_limit_and_show_all(as_user, app):
+    from db import get_db
+    with app.app_context():
+        db = get_db()
+        for i in range(35):
+            db.execute("INSERT INTO reservations (user_id, room_id, day, start_time, end_time, purpose,"
+                       " status) VALUES (2, 6, '2025-01-01', '08:00', '09:00', ?, 'returned')", (f"舊紀錄{i}",))
+        db.commit()
+    a = as_user("admin")
+    html = board_html(a)
+    ended = html.split('data-col="ended"')[1]
+    assert ended.count('class="bcard"') == 30 and "看全部 37 筆" in ended
+    assert 'data-ended-limit="30"' in html
+    full = board_html(a, "?all=1")
+    assert full.split('data-col="ended"')[1].count('class="bcard"') == 37
+    assert 'data-ended-limit="0"' in full

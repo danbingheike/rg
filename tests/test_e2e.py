@@ -452,3 +452,19 @@ def test_user_cannot_see_board(page):
     assert page.locator("text=借用看板").count() == 0
     resp = page.goto(page.base + "/admin/board")
     assert resp.status == 403
+
+
+def test_board_search(browser, base_url):
+    admin = browser.new_page(viewport={"width": 1500, "height": 900})
+    admin.base = base_url
+    login(admin, "admin")
+    admin.fill(".board-search input", "王小明")
+    admin.press(".board-search input", "Enter")
+    admin.wait_for_url(re.compile(r"q="))
+    names = admin.locator(".bcard .bcard-who").all_inner_texts()
+    assert names and all("王小明" in n for n in names)
+    assert "找到" in admin.locator(".board-found").inner_text()
+    admin.click("text=清除")
+    admin.wait_for_url(re.compile(r"/admin/board$"))
+    assert admin.locator(".board-found").count() == 0
+    admin.close()
