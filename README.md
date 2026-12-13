@@ -14,12 +14,48 @@
 
 ## 快速開始
 
-> 程式尚在開發中（階段 0：規劃）。完成後會補上啟動指令與預設帳號。
+需要 Python 3.10 以上。
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # macOS / Linux：source .venv/bin/activate
+pip install -r requirements.txt
+python -m flask --app app run --debug
+```
+
+打開 <http://127.0.0.1:5000>。第一次啟動會自動在 `instance/rg.db` 建立資料庫與範例資料。
+
+重建資料庫（範例預約會以「今天」為準重新排）：
+
+```bash
+python -m flask --app app init-db
+```
+
+### demo 帳號
+
+| 帳號 | 密碼 | 角色 |
+|---|---|---|
+| `admin` | `admin123` | 管理員 |
+| `user1`／`user2`／`user3` | `user123` | 一般使用者 |
+
+僅供 demo，不可用於正式環境。
 
 ## 目錄結構
 
 ```
-├─ README.md     本檔
-├─ 規劃.md       需求、與期末demo 的區隔、資料表、頁面、開發階段
-└─ 開發日誌/     依月份記錄每次改動
+├─ app.py            Flask 進入點（create_app）
+├─ db.py             資料庫連線、建表、範例資料、init-db 指令
+├─ auth.py           登入登出、權限裝飾器、CSRF
+├─ views.py          頁面路由
+├─ schema.sql        資料表定義
+├─ templates/        Jinja 模板（base 為左側側欄版面）
+├─ static/css/       手寫樣式
+├─ requirements.txt
+├─ 規劃.md           需求、與期末demo 的區隔、資料表、頁面、開發階段
+└─ 開發日誌/         依月份記錄每次改動
 ```
+
+## 開發規矩
+
+- 每個階段拆成多個小 commit，階段完成並測過才 push 一次（階段表見 `規劃.md` 第七節）
+- 做了什麼寫在 `開發日誌/`，不寫進 README
