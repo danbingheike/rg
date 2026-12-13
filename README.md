@@ -47,9 +47,12 @@ python -m flask --app app init-db
 ├─ db.py             資料庫連線、建表、範例資料、init-db 指令
 ├─ auth.py           登入登出、權限裝飾器、CSRF
 ├─ views.py          頁面路由
+├─ api.py            給前端 fetch 的 JSON API（週格子、物品剩餘、建立預約）
+├─ reservations.py   預約規則：時間、教室重疊、物品剩餘數量
 ├─ schema.sql        資料表定義
 ├─ templates/        Jinja 模板（base 為左側側欄版面）
 ├─ static/css/       手寫樣式
+├─ static/js/        week.js 週格子與拖選、booking.js 預約抽屜
 ├─ requirements.txt
 ├─ 規劃.md           需求、與期末demo 的區隔、資料表、頁面、開發階段
 └─ 開發日誌/         依月份記錄每次改動
