@@ -309,3 +309,43 @@ a { color: var(--green-600); }
     .side-user { margin: 0 0 0 auto; padding: 6px 10px; }
     .main { padding: 24px 18px 40px; }
 }
+
+/* ---------- 預約教室：教室列表＋週格子 ---------- */
+.rooms-layout {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    gap: 20px;
+    align-items: start;
+}
+
+.room-list { display: grid; gap: 8px; }
+.room-item {
+    display: grid;
+    gap: 2px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--card);
+    border: 1.5px solid transparent;
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    text-decoration: none;
+}
+.room-item:hover { border-color: var(--green-600); }
+.room-item[aria-current="true"] {
+    border-color: var(--green-700);
+    background: var(--green-100);
+}
+.room-code { font-weight: 700; color: var(--green-700); letter-spacing: .05em; }
+.room-name { font-weight: 600; }
+.room-meta { font-size: 13px; color: var(--muted); }
+
+.week-panel { padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.week-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.week-head h2 { font-size: 20px; }
+.week-nav { display: flex; gap: 6px; }
+.week-nav .btn { padding: 6px 14px; }
+
+@media (max-width: 1100px) {
+    .rooms-layout { grid-template-columns: 1fr; }
+    .room-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}

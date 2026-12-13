@@ -1,5 +1,7 @@
 """頁面路由：預約教室、我的借用、管理員看板。"""
-from flask import Blueprint, g, render_template
+from datetime import date, timedelta
+
+from flask import Blueprint, abort, g, render_template, request
 
 from auth import admin_required, login_required
 from db import get_db
@@ -15,11 +17,37 @@ def inject_pending_count():
     return {"pending_count": n}
 
 
+def week_start(value):
+    """任一天 → 那一週的星期一；格式不對就用今天。"""
+    try:
+        d = date.fromisoformat(value or "")
+    except ValueError:
+        d = date.today()
+    return d - timedelta(days=d.weekday())
+
+
 @bp.get("/rooms")
 @login_required
 def rooms():
-    return render_template("placeholder.html", heading="預約教室",
-                           message="教室列表與週格子：階段 2 製作中。")
+    db = get_db()
+    monday = week_start(request.args.get("week"))
+    sunday = monday + timedelta(days=6)
+    room_list = db.execute(
+        "SELECT r.*, (SELECT COUNT(*) FROM reservations x WHERE x.room_id = r.id"
+        "  AND x.day BETWEEN ? AND ? AND x.status IN ('pending', 'approved', 'checked_out', 'returned'))"
+        " AS week_count FROM rooms r ORDER BY r.code",
+        (monday.isoformat(), sunday.isoformat()),
+    ).fetchall()
+    room_id = request.args.get("room", type=int) or room_list[0]["id"]
+    room = next((r for r in room_list if r["id"] == room_id), None)
+    if room is None:
+        abort(404)
+    return render_template(
+        "rooms.html", rooms=room_list, room=room, monday=monday, sunday=sunday,
+        prev_week=(monday - timedelta(days=7)).isoformat(),
+        next_week=(monday + timedelta(days=7)).isoformat(),
+        this_week=week_start(None).isoformat(),
+    )
 
 
 @bp.get("/mine")

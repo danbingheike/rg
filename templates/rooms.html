@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}預約教室{% endblock %}
+{% block heading %}預約教室{% endblock %}
+{% block subheading %}<p class="page-sub">先選教室，再到右邊的週格子拖一段空白時間。</p>{% endblock %}
+
+{% block content %}
+<div class="rooms-layout">
+    <nav class="room-list" aria-label="教室">
+        {% for r in rooms %}
+            <a class="room-item" href="{{ url_for('main.rooms', room=r.id, week=monday.isoformat()) }}"
+               {% if r.id == room.id %}aria-current="true"{% endif %}>
+                <span class="room-code">{{ r.code }}</span>
+                <span class="room-name">{{ r.name }}</span>
+                <span class="room-meta">{{ r.capacity }} 人・本週 {{ r.week_count }} 筆</span>
+            </a>
+        {% endfor %}
+    </nav>
+
+    <section class="panel week-panel" aria-labelledby="weekTitle">
+        <div class="week-head">
+            <div>
+                <h2 id="weekTitle">{{ room.code }} {{ room.name }}</h2>
+                <p class="page-sub">{{ monday.strftime('%Y/%m/%d') }} – {{ sunday.strftime('%m/%d') }}</p>
+            </div>
+            <div class="week-nav">
+                <a class="btn btn-ghost" href="{{ url_for('main.rooms', room=room.id, week=prev_week) }}" aria-label="上一週">‹</a>
+                <a class="btn btn-ghost" href="{{ url_for('main.rooms', room=room.id, week=this_week) }}">本週</a>
+                <a class="btn btn-ghost" href="{{ url_for('main.rooms', room=room.id, week=next_week) }}" aria-label="下一週">›</a>
+            </div>
+        </div>
+        <div id="week" class="week" data-room="{{ room.id }}" data-week="{{ monday.isoformat() }}">
+            <p class="empty">週格子載入中…</p>
+        </div>
+    </section>
+</div>
+{% endblock %}
