@@ -70,6 +70,7 @@ def mine():
                            (g.user["id"], *rsv.ENDED), order="r.day DESC, r.start_time DESC")
     return render_template("mine.html", show=show, cards=active if show == "active" else done,
                            counts={"active": len(active), "done": len(done)}, steps=rsv.steps,
+                           can_cancel=rsv.can_cancel,
                            week_of=lambda day: week_start(day).isoformat())
 
 
@@ -79,7 +80,7 @@ def cancel(reservation_id):
     if rsv.cancel(get_db(), reservation_id, g.user["id"]):
         flash("已取消這筆預約，時段和物品已經釋出。", "ok")
     else:
-        flash("只能取消自己還在待審核的預約。", "error")
+        flash("只能取消自己待審核、或已核准但還沒開始的預約；已開始的請找管理員。", "error")
     return redirect(url_for("main.mine"))
 
 

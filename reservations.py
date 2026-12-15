@@ -263,12 +263,26 @@ def steps(r):
     return out
 
 
-def cancel(db, reservation_id, user_id):
-    """申請人取消自己還在待審核的預約。成功回 True。"""
+def can_cancel(r, now=None):
+    """申請人能不能取消：待審核隨時可以；已核准要在借用時段開始前（開始後交給管理員處理）。"""
+    now = now or current_time()
+    if r["status"] == "pending":
+        return True
+    started = (r["day"], r["start_time"]) <= (now.date().isoformat(), now.strftime("%H:%M"))
+    return r["status"] == "approved" and not started
+
+
+def cancel(db, reservation_id, user_id, now=None):
+    """申請人取消自己的預約。成功回 True。"""
+    now = now or current_time()
+    r = db.execute("SELECT * FROM reservations WHERE id = ? AND user_id = ?",
+                   (reservation_id, user_id)).fetchone()
+    if r is None or not can_cancel(r, now):
+        return False
     cur = db.execute(
-        "UPDATE reservations SET status = 'cancelled'"
-        " WHERE id = ? AND user_id = ? AND status = 'pending'",
-        (reservation_id, user_id),
+        "UPDATE reservations SET status = 'cancelled', closed_at = ?, closed_by = ?"
+        " WHERE id = ? AND status = ?",  # 狀態再確認一次：同時被管理員處理就不取消
+        (now.strftime("%Y-%m-%d %H:%M:%S"), user_id, reservation_id, r["status"]),
     )
     db.commit()
     return cur.rowcount == 1

@@ -203,12 +203,12 @@ def test_cancel_own_pending(as_user):
     assert as_user("user2").book(day=future(6)).status_code == 201
 
 
-def test_cannot_cancel_others_or_non_pending(as_user):
+def test_cannot_cancel_others_or_ended(as_user):
     u = as_user("user1")
     # 4 號是 user3 的待審核；1 號是 user1 自己但已歸還
     for rid in (4, 1, 999):
         u.client.post(f"/mine/{rid}/cancel", data={"csrf_token": u.token})
-        assert "只能取消自己還在待審核的預約" in u.get("/mine").get_data(as_text=True)
+        assert "只能取消自己待審核、或已核准但還沒開始的預約" in u.get("/mine").get_data(as_text=True)
     week = as_user("admin").get(f"/api/rooms/1/week?start={future(1)}").get_json()["reservations"]
     assert any(x["id"] == 4 and x["status"] == "pending" for x in week)
 
