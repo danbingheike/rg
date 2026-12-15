@@ -20,6 +20,7 @@ STATUS_LABELS = {
     "returned": "已歸還",
     "rejected": "已退件",
     "cancelled": "已取消",
+    "no_show": "未領用",
 }
 
 def current_time():
@@ -189,7 +190,7 @@ def create(db, user_id, clean):
 
 # ---- 顯示用：把預約整理成卡片需要的資料 ----
 
-ENDED = ("returned", "rejected", "cancelled")
+ENDED = ("returned", "rejected", "cancelled", "no_show")
 WEEKDAYS = "一二三四五六日"
 
 
@@ -197,9 +198,12 @@ def fetch_cards(db, where="1 = 1", params=(), order="r.day, r.start_time", limit
     """預約＋教室＋申請人＋物品清單，給「我的借用」和管理員看板共用。"""
     sql = (
         "SELECT r.*, rm.code AS room_code, rm.name AS room_name,"
-        " u.name AS user_name, u.username, rv.name AS reviewer_name"
+        " u.name AS user_name, u.username, rv.name AS reviewer_name,"
+        " co.name AS checkout_name, rt.name AS return_name, cl.name AS closed_name"
         " FROM reservations r JOIN rooms rm ON rm.id = r.room_id"
         " JOIN users u ON u.id = r.user_id LEFT JOIN users rv ON rv.id = r.reviewed_by"
+        " LEFT JOIN users co ON co.id = r.checked_out_by LEFT JOIN users rt ON rt.id = r.returned_by"
+        " LEFT JOIN users cl ON cl.id = r.closed_by"
         f" WHERE {where} ORDER BY {order}"
     )
     if limit:
@@ -238,11 +242,16 @@ def search_clause(q):
 
 
 def steps(r):
-    """進度條：申請 → 核准 → 領用 → 歸還；退件、取消在第二步就結束。"""
+    """進度條：申請 → 核准 → 領用 → 歸還；退件、取消、未領用在中途結束。"""
     if r["status"] == "rejected":
         return [("申請", r["created_at"], "done"), ("退件", r["reviewed_at"], "bad")]
-    if r["status"] == "cancelled":
-        return [("申請", r["created_at"], "done"), ("已取消", None, "off")]
+    if r["status"] in ("cancelled", "no_show"):
+        out = [("申請", r["created_at"], "done")]
+        if r["reviewed_at"] or r["status"] == "no_show":  # 核准後才取消；未領用一定核准過
+            out.append(("核准", r["reviewed_at"], "done"))
+        if r["status"] == "cancelled":
+            return out + [("已取消", r["closed_at"], "off")]
+        return out + [("未領用", r["closed_at"], "bad")]
     order = ["pending", "approved", "checked_out", "returned"]
     reached = order.index(r["status"])
     labels = [("申請", r["created_at"]), ("核准", r["reviewed_at"]),
@@ -292,6 +301,7 @@ TRANSITIONS = {
     "reject": ("pending", "rejected", "退件"),
     "checkout": ("approved", "checked_out", "註記借出"),
     "return": ("checked_out", "returned", "註記歸還"),
+    "noshow": ("approved", "no_show", "標記未領用"),
 }
 
 
@@ -317,6 +327,9 @@ def transition(db, reservation_id, action, admin_id, note="", now=None):
     if action in ("approve", "checkout") and over:
         return 422, f"這筆預約的時段已經過了，不能{label}" + ("，請改用退件" if action == "approve" else "")
 
+    if action == "noshow" and not over:
+        return 422, "時段還沒結束，不能標記未領用"
+
     if action == "checkout" and r["day"] > now.date().isoformat():
         return 422, "還沒到借用日期，當天再來領用"
 
@@ -331,9 +344,11 @@ def transition(db, reservation_id, action, admin_id, note="", now=None):
                " WHERE id = ? AND status = ?")
         args = (to, note, admin_id, stamp, reservation_id, frm)
     else:
-        column = "checked_out_at" if action == "checkout" else "returned_at"
-        sql = f"UPDATE reservations SET status = ?, {column} = ? WHERE id = ? AND status = ?"
-        args = (to, stamp, reservation_id, frm)
+        at, by = {"checkout": ("checked_out_at", "checked_out_by"),
+                  "return": ("returned_at", "returned_by"),
+                  "noshow": ("closed_at", "closed_by")}[action]
+        sql = f"UPDATE reservations SET status = ?, {at} = ?, {by} = ? WHERE id = ? AND status = ?"
+        args = (to, stamp, admin_id, reservation_id, frm)
     # WHERE 再確認一次狀態：兩個管理員同時按，只有一個會成功
     if db.execute(sql, args).rowcount != 1:
         db.rollback()

@@ -13,10 +13,18 @@
         <ul class="tags">{% for it in r['items'] %}<li>{{ it.name }} × {{ it.qty }}</li>{% endfor %}</ul>
     {% endif %}
 
-    {% if r.status in ('returned', 'rejected', 'cancelled') %}
+    {% if r.status in ('returned', 'rejected', 'cancelled', 'no_show') %}
         <p class="bcard-end"><span class="badge st-{{ r.status }}">{{ r.status_label }}</span>
             {% if r.status == 'returned' and r.returned_at %}<time>{{ r.returned_at[5:16] }}</time>{% endif %}
+            {% if r.status in ('cancelled', 'no_show') and r.closed_at %}<time>{{ r.closed_at[5:16] }}</time>{% endif %}
         </p>
+    {% endif %}
+    {% if r.checked_out_at %}
+        <p class="bcard-handled">借出 {{ r.checked_out_at[5:16] }}{% if r.checkout_name %}・{{ r.checkout_name }}{% endif %}
+            {% if r.returned_at %}<br>歸還 {{ r.returned_at[5:16] }}{% if r.return_name %}・{{ r.return_name }}{% endif %}{% endif %}
+        </p>
+    {% elif r.status == 'no_show' and r.closed_name %}
+        <p class="bcard-handled">結案・{{ r.closed_name }}</p>
     {% endif %}
     {% if r.review_note %}
         <p class="rcard-note {{ 'is-bad' if r.status == 'rejected' }}"><span>意見：</span>{{ r.review_note }}</p>
@@ -39,7 +47,12 @@
         </div>
     {% elif r.status == 'approved' %}
         <div class="bcard-actions">
-            <button type="button" class="btn btn-primary btn-small" data-action="checkout">註記借出</button>
+            {% if ('未領用', 'is-bad') in r.flags %}
+                {# 時段已過、沒人來領：借出被擋，只能結案 #}
+                <button type="button" class="btn btn-ghost btn-small" data-action="noshow">未領用結案</button>
+            {% else %}
+                <button type="button" class="btn btn-primary btn-small" data-action="checkout">註記借出</button>
+            {% endif %}
         </div>
     {% elif r.status == 'checked_out' %}
         <div class="bcard-actions">

@@ -88,7 +88,7 @@ BOARD_COLUMNS = [
     ("pending", "待審核", "核准或退件（退件要寫原因）", ("pending",)),
     ("approved", "待領用", "來拿鑰匙和物品時按「註記借出」", ("approved",)),
     ("checked_out", "借出中", "歸還時確認物品，按「註記歸還」", ("checked_out",)),
-    ("ended", "已結束", "已歸還、退件、取消", rsv.ENDED),
+    ("ended", "已結束", "已歸還、退件、取消、未領用", rsv.ENDED),
 ]
 ENDED_LIMIT = 30
 
