@@ -68,18 +68,40 @@ def overlapping(db, room_id, day, start, end, exclude_id=None):
     ).fetchall()
 
 
-def available_items(db, day, start, end, exclude_id=None):
-    """每樣物品在這個時段還剩多少（所有教室共用同一批物品）。"""
+def available_items(db, day, start, end, exclude_id=None, now=None):
+    """每樣物品在這個時段還剩多少（所有教室共用同一批物品）。
+
+    一般只扣時段重疊的預約；但借出後逾時還沒歸還的，物品不在架上，
+    之後任何時段都要扣，直到歸還為止。
+    """
+    now = now or current_time()
+    today, hm = now.date().isoformat(), now.strftime("%H:%M")
     rows = db.execute(
         "SELECT i.id, i.name, i.quantity,"
         " i.quantity - COALESCE((SELECT SUM(ri.qty) FROM reservation_items ri"
         "   JOIN reservations r ON r.id = ri.reservation_id"
-        "   WHERE ri.item_id = i.id AND r.day = ? AND r.status IN (?, ?, ?)"
-        "   AND r.start_time < ? AND r.end_time > ? AND r.id IS NOT ?), 0) AS remaining"
+        "   WHERE ri.item_id = i.id AND r.id IS NOT ? AND ("
+        "     (r.status IN (?, ?, ?) AND r.day = ? AND r.start_time < ? AND r.end_time > ?)"
+        "     OR (r.status = 'checked_out' AND (r.day < ? OR (r.day = ? AND r.end_time <= ?)))"
+        "   )), 0) AS remaining"
         " FROM items i ORDER BY i.id",
-        (day, *ACTIVE, end, start, exclude_id),
+        (exclude_id, *ACTIVE, day, end, start, today, today, hm),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def short_on_shelf(db, reservation_id):
+    """要借出這筆時，架上不夠的物品：[(名稱, 架上數量)]。架上＝總數－其他借出中還沒還的。"""
+    rows = db.execute(
+        "SELECT i.name, ri.qty,"
+        " i.quantity - COALESCE((SELECT SUM(o.qty) FROM reservation_items o"
+        "   JOIN reservations r ON r.id = o.reservation_id"
+        "   WHERE o.item_id = i.id AND r.status = 'checked_out' AND r.id != ?), 0) AS shelf"
+        " FROM reservation_items ri JOIN items i ON i.id = ri.item_id"
+        " WHERE ri.reservation_id = ? ORDER BY i.id",
+        (reservation_id, reservation_id),
+    ).fetchall()
+    return [(r["name"], max(r["shelf"], 0)) for r in rows if r["shelf"] < r["qty"]]
 
 
 def validate_new(db, data, now=None):
@@ -138,7 +160,7 @@ def validate_new(db, data, now=None):
     if overlapping(db, room_id, day, start, end):
         errors.append("這個時段教室已經有人預約了，請換一個時間")
 
-    stock = {i["id"]: i for i in available_items(db, day, start, end)}
+    stock = {i["id"]: i for i in available_items(db, day, start, end, now=now)}
     for item_id, qty in items.items():
         item = stock.get(item_id)
         if item is None:
@@ -297,6 +319,11 @@ def transition(db, reservation_id, action, admin_id, note="", now=None):
 
     if action == "checkout" and r["day"] > now.date().isoformat():
         return 422, "還沒到借用日期，當天再來領用"
+
+    if action == "checkout":
+        short = short_on_shelf(db, reservation_id)
+        if short:
+            return 422, "、".join(f"{name}架上只剩 {n} 個" for name, n in short) + "（有借用還沒歸還），先等歸還再借出"
 
     stamp = now.strftime("%Y-%m-%d %H:%M:%S")
     if action in ("approve", "reject"):
