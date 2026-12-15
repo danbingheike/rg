@@ -10,6 +10,8 @@
     const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
     let lastFocus = null;
     let hideTimer = null;
+    // 預設時段用伺服器的「現在」，跟週格子、後端檢查一致
+    const skew = drawer.dataset.now ? new Date(drawer.dataset.now) - Date.now() : 0;
 
     function describe() {
         const { day, start, end } = form.elements;
@@ -66,7 +68,7 @@
 
     // 預設時段：今天下一個整點起一小時；太晚就明天 09:00
     function nextSlot() {
-        const now = new Date();
+        const now = new Date(Date.now() + skew);
         let h = now.getHours() + 1;
         const d = new Date(now);
         if (h < 8) h = 8;

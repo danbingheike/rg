@@ -23,7 +23,7 @@ def week_start(value):
     try:
         d = date.fromisoformat(value or "")
     except ValueError:
-        d = date.today()
+        d = rsv.current_time().date()
     return d - timedelta(days=d.weekday())
 
 
@@ -51,7 +51,8 @@ def rooms():
         prev_week=(monday - timedelta(days=7)).isoformat(),
         next_week=(monday + timedelta(days=7)).isoformat(),
         this_week=week_start(None).isoformat(),
-        today=date.today().isoformat(),
+        today=rsv.current_time().date().isoformat(),
+        now=rsv.current_time().strftime("%Y-%m-%dT%H:%M"),
     )
 
 

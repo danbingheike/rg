@@ -52,6 +52,7 @@ def room_week(room_id):
         "open": rsv.OPEN,
         "close": rsv.CLOSE,
         "slot_minutes": rsv.SLOT_MINUTES,
+        "now": rsv.current_time().strftime("%Y-%m-%dT%H:%M"),  # 前端判斷「已過去」用伺服器的時間
         "reservations": out,
     }
 

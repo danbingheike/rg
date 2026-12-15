@@ -20,7 +20,9 @@
         return e;
     };
 
-    const state = { data: null, days: [], slots: 0, open: 0, step: 30, busy: new Set() };
+    const state = { data: null, days: [], slots: 0, open: 0, step: 30, busy: new Set(), skew: 0 };
+    // 伺服器的現在（電腦時鐘不準或測試固定時間時，「已過去」的判斷才會跟後端一致）
+    const serverNow = () => new Date(Date.now() + state.skew);
 
     async function load() {
         const res = await fetch(`/api/rooms/${root.dataset.room}/week?start=${root.dataset.week}`);
@@ -29,6 +31,7 @@
             return;
         }
         state.data = await res.json();
+        if (state.data.now) state.skew = new Date(state.data.now) - Date.now();
         state.open = toMin(state.data.open);
         state.step = state.data.slot_minutes;
         state.slots = (toMin(state.data.close) - state.open) / state.step;
@@ -38,7 +41,7 @@
 
     // 某一格是否已經過去（開始時間 <= 現在）
     function isPast(day, slot) {
-        const now = new Date();
+        const now = serverNow();
         const today = isoOf(now);
         if (day !== today) return day < today;
         return state.open + slot * state.step <= now.getHours() * 60 + now.getMinutes();
@@ -46,7 +49,7 @@
 
     function render() {
         const { days, slots } = state;
-        const today = isoOf(new Date());
+        const today = isoOf(serverNow());
         const grid = el('div', 'week-grid');
         grid.style.setProperty('--slots', slots);
 
