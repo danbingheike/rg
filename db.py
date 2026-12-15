@@ -2,6 +2,7 @@
 
 重建資料庫：python -m flask --app app init-db
 """
+import re
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
@@ -105,14 +106,42 @@ def seed(db, today):
             )
         if status in ("checked_out", "returned"):
             db.execute(
-                "UPDATE reservations SET checked_out_at = datetime('now', 'localtime') WHERE id = ?",
+                "UPDATE reservations SET checked_out_at = datetime('now', 'localtime'), checked_out_by = 1"
+                " WHERE id = ?",
                 (cur.lastrowid,),
             )
         if status == "returned":
             db.execute(
-                "UPDATE reservations SET returned_at = datetime('now', 'localtime') WHERE id = ?",
+                "UPDATE reservations SET returned_at = datetime('now', 'localtime'), returned_by = 1"
+                " WHERE id = ?",
                 (cur.lastrowid,),
             )
+
+
+def migrate(db):
+    """舊版資料庫升級：加上 no_show 狀態與處理人欄位，原有資料保留。
+
+    SQLite 改不了 CHECK 條件，只能照官方做法：建新表 → 複製 → 刪舊表 → 改名。
+    """
+    cols = [r[1] for r in db.execute("PRAGMA table_info(reservations)")]
+    if "closed_at" in cols:
+        return
+    schema = SCHEMA.read_text(encoding="utf-8")
+    table = re.search(r"CREATE TABLE reservations \(.*?\n\);", schema, re.S).group(0)
+    indexes = re.findall(r"CREATE INDEX idx_reservations\w* ON reservations \(.*?\);", schema)
+    keep = ", ".join(cols)
+    db.commit()
+    db.executescript(
+        "PRAGMA foreign_keys = OFF;"  # 不然刪舊表會連帶刪掉 reservation_items
+        "BEGIN;"
+        + table.replace("CREATE TABLE reservations", "CREATE TABLE reservations_new")
+        + f"INSERT INTO reservations_new ({keep}) SELECT {keep} FROM reservations;"
+        "DROP TABLE reservations;"
+        "ALTER TABLE reservations_new RENAME TO reservations;"
+        + "".join(indexes)
+        + "COMMIT;"
+        "PRAGMA foreign_keys = ON;"
+    )
 
 
 @click.command("init-db")
@@ -129,3 +158,5 @@ def init_app(app):
     with app.app_context():
         if not Path(app.config["DATABASE"]).exists():
             init_db()
+        else:
+            migrate(get_db())

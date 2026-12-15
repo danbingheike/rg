@@ -27,7 +27,7 @@ CREATE TABLE items (
 );
 
 -- status：pending 待審核 → approved 已核准 → checked_out 借出中 → returned 已歸還
---         另有 rejected 已退件、cancelled 已取消
+--         另有 rejected 已退件、cancelled 已取消（申請人）、no_show 未領用（時段過了沒來拿，管理員結案）
 CREATE TABLE reservations (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id        INTEGER NOT NULL REFERENCES users (id),
@@ -38,12 +38,16 @@ CREATE TABLE reservations (
     purpose        TEXT    NOT NULL,
     status         TEXT    NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending', 'approved', 'checked_out',
-                                     'returned', 'rejected', 'cancelled')),
+                                     'returned', 'rejected', 'cancelled', 'no_show')),
     review_note    TEXT    NOT NULL DEFAULT '',
     reviewed_by    INTEGER REFERENCES users (id),
     reviewed_at    TEXT,
     checked_out_at TEXT,
+    checked_out_by INTEGER REFERENCES users (id),
     returned_at    TEXT,
+    returned_by    INTEGER REFERENCES users (id),
+    closed_at      TEXT,                             -- 取消或未領用結案的時間
+    closed_by      INTEGER REFERENCES users (id),    -- 取消的申請人／結案的管理員
     created_at     TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
     CHECK (start_time < end_time)
 );
