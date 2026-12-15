@@ -247,6 +247,41 @@ def test_unknown_action_and_missing(app):
     assert act(app, 9999, "approve")[0] == 404
 
 
+# ---- 逾時未還：物品還沒回到架上，不能再借給別人 ----
+
+LATE = datetime(2030, 1, 7, 10, 30)   # DAY 10:30，09:00–10:00 那筆已經逾時
+
+
+def test_overdue_items_still_count_later_that_day(app):
+    insert(app, status="checked_out", start="09:00", end="10:00", items={3: 3})
+    _, errors = check(app, now=LATE, room_id=3, start="11:00", end="12:00", items={"3": 1})
+    assert errors == ["筆電這個時段只剩 0 個"]
+
+
+def test_overdue_items_still_count_next_day(app):
+    insert(app, status="checked_out", start="09:00", end="10:00", items={3: 2})
+    tomorrow = (DAY + timedelta(days=1)).isoformat()
+    _, errors = check(app, now=LATE, day=tomorrow, items={"3": 2})
+    assert errors == ["筆電這個時段只剩 1 個"]
+
+
+def test_checked_out_on_time_only_holds_its_own_slot(app):
+    # 還在借用時段內、沒逾時：照常只佔自己的時段
+    insert(app, status="checked_out", start="09:00", end="12:00", items={3: 3})
+    assert check(app, now=datetime(2030, 1, 7, 9, 30), room_id=3,
+                 start="13:00", end="14:00", items={"3": 3})[1] == []
+
+
+def test_checkout_refused_until_overdue_items_are_back(app):
+    late = new_pending(app, status="checked_out", start="09:00", end="10:00", items={3: 3})
+    rid = new_pending(app, status="approved", room_id=3, start="11:00", end="12:00", items={3: 1})
+    assert act(app, rid, "checkout", now=datetime(2030, 1, 7, 11, 0)) == (
+        422, "筆電架上只剩 0 個（有借用還沒歸還），先等歸還再借出")
+    assert status_of(app, rid)["status"] == "approved"
+    assert act(app, late, "return", now=datetime(2030, 1, 7, 11, 5)) is None
+    assert act(app, rid, "checkout", now=datetime(2030, 1, 7, 11, 10)) is None
+
+
 def test_flags(app):
     def flags(status, day, end="12:00", now=datetime(2030, 1, 7, 13, 0)):
         card = {"status": status, "day": day, "end_time": end}
