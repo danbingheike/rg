@@ -317,3 +317,92 @@ def test_ended_column_limit_and_show_all(as_user, app):
     full = board_html(a, "?all=1")
     assert full.split('data-col="ended"')[1].count('class="bcard"') == 37
     assert 'data-ended-limit="0"' in full
+
+
+# ---- 階段 6：流程漏洞 ----
+
+def test_admin_action_runs_inside_write_lock(as_user, monkeypatch):
+    """借出要先檢查架上數量再寫入，中間要鎖住，兩個管理員同時借出才不會都通過。"""
+    import reservations as rsv
+    from db import get_db
+    seen = []
+    real = rsv.transition
+
+    def spy(db, *a, **kw):
+        seen.append(db.in_transaction)
+        return real(db, *a, **kw)
+
+    monkeypatch.setattr(rsv, "transition", spy)
+    a = as_user("admin")
+    assert a.post("/api/admin/reservations/4/approve").status_code == 200
+    assert a.post("/api/admin/reservations/999/approve").status_code == 404
+    assert seen == [True, True]
+
+
+def test_server_time_is_used_for_today(tmp_path):
+    """週格子和日期欄的「今天」跟著伺服器的現在走（FIXED_NOW），不是電腦日期。"""
+    from datetime import datetime
+    from app import create_app
+    from conftest import login, Api
+    app = create_app({"TESTING": True, "DATABASE": str(tmp_path / "t.db"),
+                      "FIXED_NOW": datetime(2031, 5, 7, 9, 15)})   # 星期三
+    c = app.test_client()
+    login(c, "user1")
+    html = c.get("/rooms").get_data(as_text=True)
+    assert 'min="2031-05-07"' in html and 'data-week="2031-05-05"' in html
+    assert 'data-now="2031-05-07T09:15"' in html
+    week = Api(c).get("/api/rooms/1/week").get_json()
+    assert week["start"] == "2031-05-05" and week["now"] == "2031-05-07T09:15"
+
+
+def test_user_can_cancel_approved_from_mine(as_user):
+    u = as_user("user1")
+    # 3 號是 user1 已核准、明天的讀書會
+    assert "取消預約" in u.get("/mine").get_data(as_text=True).split('id="r3"')[1].split("</article>")[0]
+    u.client.post("/mine/3/cancel", data={"csrf_token": u.token})
+    assert "已取消這筆預約" in u.get("/mine").get_data(as_text=True)
+
+
+def test_board_noshow_api_and_button(as_user, app):
+    from datetime import datetime, timedelta
+    a = as_user("admin")
+    # 範例 3 號（已核准）還沒過時段：不能標記
+    assert a.post("/api/admin/reservations/3/noshow").status_code == 422
+    app.config["FIXED_NOW"] = datetime.now() + timedelta(days=2)
+    html = a.get("/admin/board").get_data(as_text=True)
+    assert 'data-action="noshow"' in html.split('id="b3"')[1].split("</article>")[0]
+    body = a.post("/api/admin/reservations/3/noshow").get_json()
+    assert body["column"] == "ended" and body["status"] == "no_show" and "未領用" in body["html"]
+
+
+def test_old_database_is_migrated(tmp_path):
+    """舊版資料庫（沒有 no_show 狀態和處理人欄位）啟動時自動升級，資料保留。"""
+    import sqlite3
+    from app import create_app
+    path = tmp_path / "old.db"
+    app = create_app({"TESTING": True, "DATABASE": str(path)})
+    con = sqlite3.connect(path)
+    old = (
+        "CREATE TABLE reservations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,"
+        " room_id INTEGER NOT NULL, day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,"
+        " purpose TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending',"
+        " 'approved', 'checked_out', 'returned', 'rejected', 'cancelled')), review_note TEXT NOT NULL"
+        " DEFAULT '', reviewed_by INTEGER, reviewed_at TEXT, checked_out_at TEXT, returned_at TEXT,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')))")
+    con.executescript(
+        "PRAGMA foreign_keys=OFF; CREATE TABLE r_copy AS SELECT id, user_id, room_id, day, start_time,"
+        " end_time, purpose, status, review_note, reviewed_by, reviewed_at, checked_out_at, returned_at,"
+        f" created_at FROM reservations; DROP TABLE reservations; {old};"
+        " INSERT INTO reservations SELECT * FROM r_copy; DROP TABLE r_copy;")
+    con.close()
+
+    app = create_app({"TESTING": True, "DATABASE": str(path)})
+    with app.app_context():
+        from db import get_db
+        db = get_db()
+        cols = {r[1] for r in db.execute("PRAGMA table_info(reservations)")}
+        assert {"checked_out_by", "returned_by", "closed_by", "closed_at"} <= cols
+        assert db.execute("SELECT COUNT(*) FROM reservations").fetchone()[0] == 6
+        assert db.execute("SELECT COUNT(*) FROM reservation_items").fetchone()[0] > 0
+        db.execute("UPDATE reservations SET status = 'no_show' WHERE id = 3")
+        db.commit()

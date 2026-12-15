@@ -300,3 +300,89 @@ def test_fixed_now_setting(tmp_path):
     with app.app_context():
         assert rsv.current_time() == fixed
     assert rsv.current_time() != fixed   # 不在 app 裡就用真的時間
+
+
+# ---- 已核准沒來領：時段過了由管理員結案 ----
+
+AFTER = datetime(2030, 1, 7, 12, 30)   # DAY 12:30，10:00–12:00 已結束
+
+
+def test_noshow_closes_approved_after_slot(app):
+    rid = new_pending(app, status="approved", items={3: 1})
+    assert act(app, rid, "noshow", now=AFTER) is None
+    r = status_of(app, rid)
+    assert r["status"] == "no_show" and r["closed_by"] == 1 and r["closed_at"].startswith("2030-01-07 12:30")
+
+
+def test_noshow_not_allowed_before_slot_ends(app):
+    rid = new_pending(app, status="approved")
+    assert act(app, rid, "noshow", now=datetime(2030, 1, 7, 11, 0)) == (
+        422, "時段還沒結束，不能標記未領用")
+    assert status_of(app, rid)["status"] == "approved"
+
+
+@pytest.mark.parametrize("status", ["pending", "checked_out", "returned", "cancelled"])
+def test_noshow_only_from_approved(app, status):
+    rid = new_pending(app, status=status)
+    assert act(app, rid, "noshow", now=AFTER)[0] == 409
+
+
+def test_noshow_is_an_ended_status(app):
+    assert "no_show" in rsv.ENDED and rsv.STATUS_LABELS["no_show"] == "未領用"
+    rid = new_pending(app, status="no_show")
+    r = status_of(app, rid)
+    assert [s[0] for s in rsv.steps(dict(r))] == ["申請", "核准", "未領用"]
+
+
+# ---- 申請人取消：待審核隨時可以；已核准要在時段開始前 ----
+
+def cancel(app, rid, user_id=2, now=NOW):
+    with app.app_context():
+        return rsv.cancel(get_db(), rid, user_id, now=now)
+
+
+def test_cancel_approved_before_start(app):
+    rid = new_pending(app, status="approved", items={3: 3})
+    assert cancel(app, rid) is True
+    r = status_of(app, rid)
+    assert r["status"] == "cancelled" and r["closed_by"] == 2 and r["closed_at"]
+    # 物品與時段釋出
+    assert check(app, room_id=2, items={"3": 3})[1] == []
+
+
+def test_cannot_cancel_approved_once_started(app):
+    rid = new_pending(app, status="approved")
+    assert cancel(app, rid, now=datetime(2030, 1, 7, 10, 0)) is False
+    assert status_of(app, rid)["status"] == "approved"
+
+
+@pytest.mark.parametrize("status", ["checked_out", "returned", "rejected", "no_show"])
+def test_cannot_cancel_after_checkout_or_ended(app, status):
+    assert cancel(app, new_pending(app, status=status)) is False
+
+
+def test_cannot_cancel_someone_else(app):
+    assert cancel(app, new_pending(app, status="approved"), user_id=3) is False
+
+
+def test_cancelled_after_approval_keeps_approval_step(app):
+    rid = new_pending(app, status="approved")
+    with app.app_context():
+        get_db().execute("UPDATE reservations SET reviewed_at = '2030-01-06 09:00:00' WHERE id = ?", (rid,))
+        get_db().commit()
+    cancel(app, rid)
+    assert [s[0] for s in rsv.steps(dict(status_of(app, rid)))] == ["申請", "核准", "已取消"]
+
+
+# ---- 借出、歸還要記是誰處理的 ----
+
+def test_checkout_and_return_record_who(app):
+    rid = new_pending(app, status="approved")
+    with app.app_context():
+        db = get_db()
+        assert rsv.transition(db, rid, "checkout", 1, now=ON_THE_DAY) is None
+        assert rsv.transition(db, rid, "return", 1, now=AFTER) is None
+        card = rsv.fetch_cards(db, "r.id = ?", (rid,))[0]
+    r = status_of(app, rid)
+    assert r["checked_out_by"] == 1 and r["returned_by"] == 1
+    assert card["checkout_name"] == "管理員" and card["return_name"] == "管理員"

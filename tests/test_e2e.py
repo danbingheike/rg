@@ -43,6 +43,32 @@ def morning_url(tmp_path_factory):
     server.shutdown()
 
 
+def serve(db_path, fixed_now=None):
+    config = {"DATABASE": str(db_path)}
+    if fixed_now:
+        config["FIXED_NOW"] = fixed_now
+    server = make_server("127.0.0.1", 0, create_app(config), threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture
+def fresh_url(tmp_path):
+    """這個測試專用的伺服器（全新範例資料），會改到範例資料的測試用這個，不影響別的測試。"""
+    server = serve(tmp_path / "fresh.db")
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+@pytest.fixture
+def later_url(tmp_path):
+    """「現在」是後天下午 1 點：範例裡明天已核准的讀書會已經過了時段、沒人來領。"""
+    later = datetime.combine(date.today() + timedelta(days=2), datetime.min.time()).replace(hour=13)
+    server = serve(tmp_path / "later.db", later)
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
 @pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as p:
@@ -541,3 +567,62 @@ def test_phone_pages_fit_screen(phone):
     for path in ("/rooms", "/mine"):
         phone.goto(phone.base + path)
         assert phone.evaluate("document.documentElement.scrollWidth") <= 390, path
+
+
+# ---- 階段 6：流程漏洞 ----
+
+def test_noshow_closes_stuck_approved_card(browser, later_url):
+    """已核准但時段過了沒人來領：卡片不再卡在「待領用」，按「未領用結案」移到已結束。"""
+    admin = new_page(browser, later_url, "admin")
+    card = admin.locator(".bcard", has_text="程式設計讀書會")
+    assert "未領用" in card.locator(".flag").inner_text()
+    assert card.locator("[data-action=checkout]").count() == 0
+    before = count(admin, "approved")
+    card.locator("[data-action=noshow]").click()
+    admin.wait_for_selector('.bcol[data-col="ended"] .bcard:has-text("程式設計讀書會")')
+    assert count(admin, "approved") == before - 1
+    text = card.inner_text()
+    assert "未領用" in text and "結案・管理員" in text
+    admin.close()
+
+    user = new_page(browser, later_url, "user1")
+    user.goto(later_url + "/mine?show=done")
+    progress = user.locator(".rcard", has_text="程式設計讀書會").locator(".progress")
+    assert progress.locator("li").all_inner_texts()[-1].startswith("未領用")
+    user.close()
+
+
+def test_week_grid_follows_server_time(browser, later_url):
+    """伺服器的「現在」是後天：週格子裡今天、明天都算已過去，日期欄最早只能選後天。"""
+    user = new_page(browser, later_url, "user2")
+    today, day_after = date.today().isoformat(), future(2)
+    goto_week(user, 2, today)
+    assert user.locator(f'.wg-cell[data-day="{today}"]:not(.is-past)').count() == 0
+    if user.locator(f'.wg-cell[data-day="{day_after}"]').count():   # 後天跟今天同一週才看得到
+        assert user.locator(f'.wg-cell[data-day="{day_after}"]:not(.is-past)').count() > 0
+    assert user.locator("input[name=day]").get_attribute("min") == day_after
+    user.close()
+
+
+def test_user_cancels_approved_booking(browser, fresh_url):
+    """臨時不用了：已核准、還沒開始的預約可以在我的借用取消，時段釋出。"""
+    user = new_page(browser, fresh_url, "user1")
+    user.goto(fresh_url + "/mine")
+    card = user.locator(".rcard", has_text="程式設計讀書會")
+    assert "已核准" in card.inner_text()
+    user.once("dialog", lambda d: d.accept())
+    card.locator("button", has_text="取消預約").click()
+    user.wait_for_selector(".notice.is-ok")
+    assert user.locator(".rcard", has_text="程式設計讀書會").count() == 0
+    user.goto(fresh_url + "/mine?show=done")
+    steps = user.locator(".rcard", has_text="程式設計讀書會").locator(".progress li").all_inner_texts()
+    assert [s.split()[0] for s in steps] == ["申請", "核准", "已取消"]
+    user.close()
+
+
+def test_board_shows_who_checked_out_and_returned(browser, morning_url):
+    admin = new_page(browser, morning_url, "admin")
+    card = admin.locator(".bcard", has_text="社團幹部會議")       # 範例：今天借出中
+    assert "借出" in card.locator(".bcard-handled").inner_text()
+    assert "管理員" in card.locator(".bcard-handled").inner_text()
+    admin.close()
