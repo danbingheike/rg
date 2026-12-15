@@ -94,8 +94,11 @@ def admin_action(reservation_id, action):
     """看板上的核准／退件／借出／歸還；回傳更新後的卡片 HTML，前端直接換上去。"""
     data = request.get_json(silent=True) or {}
     db = get_db()
+    # 鎖住寫入：借出要先查架上數量再寫入，兩個管理員同時操作才不會都通過檢查
+    db.execute("BEGIN IMMEDIATE")
     error = rsv.transition(db, reservation_id, action, g.user["id"], data.get("note", ""))
     if error:
+        db.rollback()
         code, message = error
         return {"errors": [message]}, code
     card = rsv.add_flags(rsv.fetch_cards(db, "r.id = ?", (reservation_id,)))[0]
